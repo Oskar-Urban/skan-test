@@ -125,7 +125,7 @@ td.c small{display:block;color:var(--mute)}
   <ol>
     <li>Wpisz model telefonu i naciśnij „Otwórz skaner”. Zezwól na dostęp do aparatu.</li>
     <li>Umieść kod w ramce. Odczyt jest automatyczny: usłyszysz sygnał, ramka zrobi się zielona, a na dole pojawi się produkt.</li>
-    <li>Przechodź do kolejnych kodów: na produktach, na wydruku albo w kodach testowych niżej. Żeby dodać kolejną sztukę tego samego produktu, odsuń kod z ramki na ponad sekundę i skieruj na niego ponownie.</li>
+    <li>Po odczycie skaner czeka, aż kod zniknie z ramki, i dopiero wtedy przyjmuje następny. Kolejną sztukę tego samego produktu dodasz, odsuwając kod na ponad sekundę i kierując na niego ponownie. Gdy w ramce są dwa kody, skaner nie odczyta żadnego.</li>
     <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
   </ol>
 </div></section>
@@ -142,7 +142,9 @@ td.c small{display:block;color:var(--mute)}
 #scan.on{display:block}
 #vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #frame{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(80vw,440px);aspect-ratio:10/7;border-radius:18px;border:3px solid #fff;box-shadow:0 0 0 200vmax rgba(0,0,0,.5);transition:border-color .2s,transform .2s}
-#frame.hit{border-color:#4fd29a;transform:translate(-50%,-50%) scale(1.04)}
+#frame.lock{border-color:rgba(255,255,255,.4);border-style:dashed}
+#frame.amb{border-color:#ffb020}
+#frame.hit{border-color:#4fd29a;border-style:solid;transform:translate(-50%,-50%) scale(1.04)}
 #hint{position:absolute;left:0;right:0;top:calc(44% - min(28vw,154px) - 58px);text-align:center;font-weight:700;font-size:18px;text-shadow:0 1px 4px #000;padding:0 16px}
 .bar{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;padding:max(12px,env(safe-area-inset-top)) 12px 12px}
 .bar button{background:rgba(0,0,0,.55);color:#fff;border-color:rgba(255,255,255,.35)}
@@ -174,12 +176,19 @@ const $=id=>document.getElementById(id);
 const WASM_BASE='https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/';
 const NAMES={native:'Wbudowany (BarcodeDetector)',wasm:'ZXing WASM 3.1.8',js:'ZXing JS 0.23.0'};
 const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
-const UNLOCK=1200; /* kod musi zniknąć z ramki na tyle ms, żeby policzył się ponownie (kolejna sztuka) */
+/* Zasady odczytu:
+   - kod przyjmujemy dopiero, gdy ten sam tekst wyjdzie w co najmniej NEED z ostatnich WIN klatek, a żaden inny kod nie powtórzy się w tym oknie;
+   - klatka z więcej niż jednym kodem blokuje odczyt (stan „dwa kody”);
+   - po odczycie skaner czeka co najmniej COOLDOWN ms i aż odczytany kod zniknie z ramki:
+     na ABSENT_SAME ms, gdy ma się znowu policzyć ten sam kod, albo na ABSENT_OTHER ms, gdy w ramce jest już inny kod. */
+const COOLDOWN=800,ABSENT_SAME=1200,ABSENT_OTHER=400,WIN=8,NEED=3;
+const QRS=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
+const known=t=>!!CAT[t]||QRS.includes(t);
 /* przykładowe produkty dla kodów testowych */
 const CAT={'5901234123457':['Mleko 2% 1 l','3,49 zł'],'5900690100019':['Chleb pszenny 500 g','4,99 zł'],'5902450000713':['Masło 82% 200 g','7,99 zł'],'5900011111113':['Woda niegazowana 1,5 l','2,29 zł'],'5905123001239':['Jogurt naturalny 400 g','3,79 zł'],'5907771000558':['Jajka 10 szt.','11,99 zł']};
 const S={rows:[],perf:{},engine:'auto',res:'1920',cam:'',model:'',v:2};
 const E={native:null,wasm:null,js:null};
-let qty={},stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
+let qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -202,32 +211,41 @@ async function initNative(){
   if(!('BarcodeDetector' in window))return null;
   try{
     const f=await BarcodeDetector.getSupportedFormats();
-    const want=['ean_13','ean_8','upc_a','upc_e','code_128','qr_code'].filter(x=>f.includes(x));
+    const want=['ean_13','ean_8','qr_code'].filter(x=>f.includes(x));
     if(!want.includes('ean_13'))return null;
     const d=new BarcodeDetector({formats:want});
-    return async src=>{const r=await d.detect(src);return r[0]?{text:r[0].rawValue,format:r[0].format}:null};
+    return async src=>(await d.detect(src)).map(x=>({text:x.rawValue,format:x.format}));
   }catch(e){return null}
 }
 async function initWasm(){
   if(!window.ZXingWASM)return null;
   try{
     await Promise.race([ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?WASM_BASE+p:pre+p},fireImmediately:true}),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
-    const still={formats:['EAN13','EAN8','UPCA','UPCE','Code128','QRCode'],tryHarder:true,maxNumberOfSymbols:1};
+    const still={formats:['EAN13','EAN8','QRCode'],tryHarder:true,maxNumberOfSymbols:4,minLineCount:3};
     const lives=[{...still,binarizer:'LocalAverage'},{...still,binarizer:'GlobalHistogram'}];let alt=0;
     return async(src,isStill)=>{
       const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:lives[alt++&1]);
-      const v=r.find(x=>x.isValid);return v?{text:v.text,format:v.format}:null;
+      return r.filter(x=>x.isValid).map(x=>({text:x.text,format:x.format}));
     };
   }catch(e){console.warn('wasm',e);return null}
 }
 function initJs(){
   const Z=window.ZXing;if(!Z)return null;
   const F=Z.BarcodeFormat;
-  const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.QR_CODE]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
+  const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.QR_CODE]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
   const live=mk(true),still=mk(true);
-  return async(src,isStill)=>{
-    try{const r=(isStill?still:live).decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src))));return{text:r.getText(),format:F[r.getBarcodeFormat()]}}
+  const one=(rd,cv)=>{
+    try{const r=rd.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));return{text:r.getText(),format:F[r.getBarcodeFormat()]}}
     catch(e){if(!(e instanceof Z.NotFoundException||e instanceof Z.ChecksumException||e instanceof Z.FormatException))console.warn(e);return null}
+  };
+  const part=document.createElement('canvas'),pc=part.getContext('2d',{willReadFrequently:true});
+  const sub=(src,x,y,w,h)=>{part.width=w;part.height=h;pc.drawImage(src,x,y,w,h,0,0,w,h);return part};
+  /* ZXing JS czyta jeden kod naraz, więc drugi szukamy w połówkach obrazu */
+  return async(src,isStill)=>{
+    const rd=isStill?still:live,r=one(rd,src);if(!r)return[];
+    const W=src.width,H=src.height,h2=H>>1,w2=W>>1;
+    for(const [x,y,w,h] of [[0,0,W,h2],[0,h2,W,H-h2],[0,0,w2,H],[w2,0,W-w2,H]]){const q=one(rd,sub(src,x,y,w,h));if(q&&q.text!==r.text)return[r,q]}
+    return[r];
   };
 }
 const waitLib=(id,g)=>new Promise(r=>{const s=$(id);if(window[g]||s.dataset.done)return r();s.addEventListener('load',r);s.addEventListener('error',r);setTimeout(r,15000)});
@@ -239,7 +257,7 @@ async function initEngines(){
   if(S.engine!=='auto'&&!E[S.engine])S.engine='auto';
   $('eng').value=S.engine;render();
 }
-async function decode(src,isStill){const k=eng();return k?E[k](src,isStill):null}
+async function decode(src,isStill){const k=eng();return k?E[k](src,isStill):[]}
 
 /* ---------- sygnały ---------- */
 const hap=document.createElement('label');hap.innerHTML='<input type="checkbox" switch>';hap.style.display='none';hap.setAttribute('aria-hidden','true');document.body.append(hap);
@@ -266,11 +284,12 @@ async function openScanner(){
   $('torch').hidden=!caps.torch;torchOn=false;
   $('zoom').hidden=!(caps.zoom&&caps.zoom.max>=2);zoomed=false;$('zoom').textContent='2×';
   $('blocked').style.display='none';
-  count=0;qty={};lock=null;openT=base=now();frames=0;
+  count=0;qty={};lock=null;hist=[];seenAt={};fmtOf={};accepted=new Set();acceptT=0;state='';setState('ready');openT=base=now();frames=0;
   $('tName').textContent='Szukam kodu…';$('tMeta').textContent='Zeskanowane: 0';
   listCams();render();startLoop();
 }
 function closeScanner(){
+  if(running){const p=perf(),rej=Object.keys(seenAt).filter(x=>!accepted.has(x));p.rej=[...new Set([...(p.rej||[]),...rej])].slice(-40);seenAt={}}
   stopLoop();
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=track=null;$('vid').srcObject=null;
   $('scan').classList.remove('on');document.body.style.overflow='';render();
@@ -307,18 +326,42 @@ async function loop(){
   if(!running)return;
   const c=grab();
   if(c){
-    const t0=now(),r=await decode(c,false),t=now(),p=perf();
+    const t0=now(),res=await decode(c,false),t=now(),p=perf();
     p.frames++;p.dec.push(Math.round(t-t0));if(p.dec.length>400)p.dec.shift();frames++;
     if(!running)return;
-    if(lock){if(r&&r.text===lock.text){lock.seen=t;base=t}else if(t-lock.seen>UNLOCK)lock=null}
-    if(r&&(!lock||r.text!==lock.text))onRead(r,t);
+    const texts=[...new Set(res.map(x=>x.text))];
+    for(const x of res){seenAt[x.text]=t;fmtOf[x.text]=x.format}
+    const entry=texts.length>1?'MULTI':texts[0]||null;
+    if(entry==='MULTI')p.multi=(p.multi||0)+1;
+    hist.push(entry);if(hist.length>WIN)hist.shift();
+    if(lock){
+      if(texts.includes(lock.text)){lock.seen=t;base=t}
+      const away=t-lock.seen;
+      if(t-acceptT>=COOLDOWN&&(away>=ABSENT_SAME||(away>=ABSENT_OTHER&&entry&&entry!=='MULTI'&&entry!==lock.text))){lock=null;hist=[entry]}
+      else setState('lock');
+    }
+    if(!lock){const v=verdict();if(v&&v.amb)setState('amb');else if(v)onRead(v.text,fmtOf[v.text],t);else setState('ready')}
     if(t-dbgT>500){dbgT=t;const rate=p.ms+t-runT>0?p.frames/((p.ms+t-runT)/1000):0;$('tDbg').textContent=`${NAMES[eng()]||''} · klatka ${fms(med(p.dec.slice(-60)))} · ${rate.toFixed(1).replace('.',',')} kl./s · ${$('vid').videoWidth}×${$('vid').videoHeight}`}
   }
   next();
 }
-function onRead(r,t){
-  const ms=t-base,text=r.text,format=fmtF(r.format),name=prod(text);
-  lock={text,seen:t};base=t;count++;const q=qty[text]=(qty[text]||0)+1;
+function verdict(){
+  const cnt={};let multi=false;
+  for(const e of hist){if(e==='MULTI')multi=true;else if(e)cnt[e]=(cnt[e]||0)+1}
+  if(multi)return{amb:true};
+  const ks=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+  if(!ks.length||cnt[ks[0]]<NEED)return null;
+  if(ks.slice(1).some(k=>cnt[k]>=2))return{amb:true};
+  return{text:ks[0]};
+}
+function setState(st){
+  if(st===state)return;state=st;
+  const f=$('frame');f.classList.toggle('amb',st==='amb');f.classList.toggle('lock',st==='lock');
+  $('hint').textContent=st==='amb'?'W ramce jest więcej niż jeden kod. Pokaż tylko jeden.':st==='lock'?'Dodano. Odsuń kod z ramki.':'Umieść kod w ramce';
+}
+function onRead(text,fmt,t){
+  const ms=t-base,format=fmtF(fmt),name=prod(text);
+  lock={text,seen:t};acceptT=t;base=t;hist=[];accepted.add(text);count++;setState('lock');const q=qty[text]=(qty[text]||0)+1;
   add({mode:'live',ok:true,ms,text,format,frames,q});frames=0;
   const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
   beep();buzz();
@@ -335,10 +378,11 @@ async function onShot(f){
   try{
     const bmp=await createImageBitmap(f),k=Math.min(1,1600/Math.max(bmp.width,bmp.height));
     cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);cx.drawImage(bmp,0,0,cv.width,cv.height);
-    const t0=now(),r=await decode(cv,true),dec=now()-t0,total=now()-tTap;
-    add({mode:'photo',ok:!!r,ms:total,dec,text:r?.text,format:fmtF(r?.format)});
+    const t0=now(),all=await decode(cv,true),dec=now()-t0,total=now()-tTap;
+    const uniq=[...new Map(all.map(x=>[x.text,x])).values()],multi=uniq.length>1,r=multi?null:uniq[0];
+    add({mode:'photo',ok:!!r,ms:total,dec,text:r?.text,format:fmtF(r?.format),multi});
     $('lTime').textContent=r?fms(total):'brak';
-    $('lText').textContent=r?`${prod(r.text)||fmtF(r.format)} · ${r.text} · sam odczyt ${fms(dec)}`:`Nie odczytano kodu (odczyt trwał ${fms(dec)})`;
+    $('lText').textContent=r?`${prod(r.text)||fmtF(r.format)} · ${r.text} · sam odczyt ${fms(dec)}`:multi?'Na zdjęciu jest więcej niż jeden kod, więc żadnego nie przyjęto.':`Nie odczytano kodu (odczyt trwał ${fms(dec)})`;
     if(r){beep();buzz()}
   }catch(e){$('lText').textContent='Nie udało się otworzyć zdjęcia: '+(e.message||e)}
   $('shot').value='';
@@ -378,9 +422,11 @@ function report(){
     if(f.n)L.push(`Zdjęcie: ${f.ok}/${f.n} odczytów, mediana całości ${fms(f.med)}, sam odczyt ${fms(med(rows.filter(x=>x.mode==='photo').map(x=>x.dec)))}`);
     for(const m of['aim','series']){const s=stats(rows,m);if(s.n)L.push(`${MODES[m]} (starsza wersja): ${s.ok}/${s.n}, mediana ${fms(s.med)}`)}
     if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s`);
+    if(p&&(p.multi||p.rej?.length))L.push(`Odrzucone: ${p.multi||0} klatek z więcej niż jednym kodem; niepotwierdzone odczyty (${p.rej?.length||0}): ${(p.rej||[]).join(', ')||'—'}`);
+    const unk=rows.filter(x=>x.ok&&x.mode==='live'&&!known(x.text)).length;if(a.n)L.push(`Przyjęte kody spoza arkusza testowego: ${unk}`);
   }
   L.push('','Lista:');
-  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):'BRAK'} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
+  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):x.multi?'BRAK (kilka kodów)':'BRAK'} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''}${x.ok&&x.text&&!known(x.text)?' [spoza arkusza]':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
   return L.join('\n');
 }
 
@@ -405,7 +451,7 @@ function qr(text){
 let cur=0,swipeT=0;
 function drawSheet(){
   const eans=['590123412345','590069010001','590245000071','590001111111','590512300123','590777100055'].map(ean13);
-  const qrs=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
+  const qrs=QRS;
   const items=eans.map(e=>({svg:e.svg,l:`${prod(e.code)} · ${CAT[e.code][1]}`})).concat(qrs.map(t=>({svg:qr(t),l:`QR · ${esc(t)}`,q:1})));
   $('sheet').innerHTML=items.map((x,i)=>`<div class="slide" role="group" aria-label="${i+1} z ${items.length}"><div class="code${x.q?' q':''}">${x.svg}<small>${x.l}</small></div></div>`).join('');
   pos();
