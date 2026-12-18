@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Test skanowania kodów</title>
+<meta name="claude:search" content="Strona do testu skanowania kodów kreskowych EAN i kodów QR aparatem telefonu w przeglądarce. Skaner otwiera się na cały ekran z ramką; kod umieszczony w ramce odczytuje się sam, a strona ogłasza to dźwiękiem, wibracją i nazwą przykładowego produktu. Mierzy czas do odczytu i liczbę analizowanych klatek, ma tryb zdjęcia oraz kody testowe przełączane pojedynczo. Granatowy pasek, białe panele, wyniki w magencie; przypomina skaner scan and go.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--band:#0b1f4b;--bg:light-dark(#eef1f7,#070f26);--panel:light-dark(#fff,#0f1b3d);--ink:light-dark(#111a2e,#e9edf7);--mute:light-dark(#566079,#9aa6c2);--line:light-dark(#d5dbe8,#24345f);--acc:light-dark(#d10f57,#ff5c93);--ok:light-dark(#137a4b,#4fd29a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0}
+h2{font-size:22px;margin-bottom:12px}
+button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px}
+button{cursor:pointer;font-weight:700}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.cta{width:100%;min-height:58px;font-size:19px;background:var(--acc);border-color:var(--acc);color:#fff}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#fff;padding:22px 0 18px}
+header h1{font-size:clamp(30px,6vw,46px)}
+header p{margin:8px 0 0;color:#c9d3ee;max-width:62ch}
+#stat{margin-top:12px;font-size:14px;color:#e6ebf8;display:flex;flex-wrap:wrap;gap:6px 16px}
+#stat b{color:#fff}
+</style>
+<header><div class="wrap">
+  <h1>Test skanowania telefonem</h1>
+  <p>Otwórz skaner i umieść kod w ramce. Strona odczyta go sama i zmierzy, ile to trwało.</p>
+  <div id="stat"><span>Silnik: <b id="sEng">ładowanie…</b></span><span>Aparat: <b id="sCam">wyłączony</b></span></div>
+</div></header>
+
+<style>
+main{display:grid;gap:16px;padding-top:16px;padding-bottom:16px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+#last{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+#lTime{font-size:44px;color:var(--acc)}
+#lText{font-size:15px;color:var(--mute);overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.row>*{flex:1 1 140px}
+label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+#blocked{display:none;background:light-dark(#fff1f6,#3a0f22);border:1px solid var(--acc);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:15px}
+#photo{display:none;margin-top:12px}
+#photo p{margin:0 0 8px;font-size:15px}
+.file{display:flex;align-items:center;justify-content:center;min-height:58px;border-radius:10px;background:var(--acc);color:#fff;font-size:19px;font-weight:700;cursor:pointer;position:relative}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<main class="wrap">
+<section class="panel" aria-label="Skaner">
+  <div id="last"><span class="big" id="lTime">—</span><span id="lText">Jeszcze nic nie zeskanowano</span></div>
+  <button id="open" class="cta">Otwórz skaner</button>
+  <div id="blocked"></div>
+  <div id="photo">
+    <p>Tryb zdjęcia: robisz zdjęcie kodu, a strona mierzy czas od naciśnięcia do wyniku.</p>
+    <label class="file">Zrób zdjęcie kodu<input id="shot" type="file" accept="image/*" capture="environment"></label>
+  </div>
+  <details>
+    <summary>Ustawienia skanera</summary>
+    <div class="row">
+      <label>Silnik<select id="eng"></select></label>
+      <label>Rozdzielczość<select id="res"><option value="640">640 × 480</option><option value="1280">1280 × 720</option><option value="1920">1920 × 1080</option></select></label>
+      <label>Aparat<select id="cam"><option value="">tylny (domyślny)</option></select></label>
+    </div>
+    <p style="font-size:14px;color:var(--mute);margin:10px 0 0">Na iPhonie Pro, gdy obraz z bliska jest nieostry, wybierz aparat „Back Dual Wide” lub „Back Triple” albo odsuń telefon i użyj przybliżenia 2× w skanerze.</p>
+  </details>
+</section>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tile small{display:block;color:var(--mute);font-size:13px}
+.tile .big{font-size:30px;margin-top:4px}
+.tile.key .big{color:var(--acc)}
+#goal{font-size:14px;color:var(--mute);margin:10px 0 0}
+#goal b.ok{color:var(--ok)}#goal b.bad{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:12px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.c{overflow-wrap:anywhere}
+td.c small{display:block;color:var(--mute)}
+#rep{width:100%;min-height:160px;margin-top:10px;font:13px/1.4 ui-monospace,monospace;display:none;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
+</style>
+<section class="panel" aria-label="Wyniki">
+  <h2>Wyniki</h2>
+  <label>Model telefonu<input id="model" placeholder="np. iPhone 16 Pro, Galaxy A54" autocomplete="off"></label>
+  <p id="cur" style="font-size:14px;color:var(--mute);margin:10px 0 8px"></p>
+  <div class="tiles" id="tiles"></div>
+  <p id="goal"></p>
+  <div class="row"><button id="copy">Kopiuj wyniki</button><button id="clear">Wyczyść</button></div>
+  <textarea id="rep" readonly aria-label="Raport do skopiowania"></textarea>
+  <div class="scroll"><table><thead><tr><th>#</th><th>Produkt</th><th>Czas</th><th>Silnik</th></tr></thead><tbody id="list"></tbody></table></div>
+</section>
+</main>
+
+<style>
+#how,#codes{padding-bottom:20px}
+#how ol{margin:0;padding-left:22px;max-width:70ch}
+#how li{margin-bottom:6px}
+.car{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.car::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;place-items:center;padding:32px 16px;min-height:340px}
+.code{color:#000;text-align:center;width:min(100%,600px)}.code.q{width:min(100%,340px)}
+.code svg{width:100%;height:auto;display:block}
+.code small{display:block;margin-top:10px;font-size:15px;color:#333}
+.nav{display:flex;align-items:center;gap:10px;margin-top:12px}
+.nav button{flex:1 1 0;white-space:nowrap;padding:0 8px}.nav span{flex:0 0 auto;min-width:70px;text-align:center;font:700 20px "Red Hat Display",sans-serif}
+@media print{header,main,#how,.noprint{display:none}.car{display:block;overflow:visible;border:0}.slide{break-inside:avoid;min-height:0}}
+</style>
+<section id="how" class="wrap"><div class="panel">
+  <h2>Jak testować</h2>
+  <ol>
+    <li>Wpisz model telefonu i naciśnij „Otwórz skaner”. Zezwól na dostęp do aparatu.</li>
+    <li>Umieść kod w ramce. Odczyt jest automatyczny: usłyszysz sygnał, ramka zrobi się zielona, a na dole pojawi się produkt.</li>
+    <li>Przechodź do kolejnych kodów (na produktach albo w kodach testowych niżej). Ten sam kod liczy się ponownie dopiero, gdy na chwilę zniknie z ramki.</li>
+    <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
+  </ol>
+</div></section>
+
+<section id="codes" class="wrap"><div class="panel">
+  <h2>Kody testowe</h2>
+  <p class="noprint" style="margin:0 0 12px;color:var(--mute);font-size:15px">Otwórz tę stronę na komputerze i skanuj telefonem z ekranu, po jednym kodzie. Przełączaj przyciskami albo strzałkami na klawiaturze. Kody, produkty i ceny są przykładowe.</p>
+  <div class="car" id="sheet" tabindex="0" aria-label="Kody testowe" aria-roledescription="karuzela"></div>
+  <div class="nav noprint"><button id="prev" aria-label="Poprzedni kod">← Wstecz</button><span id="pos" aria-live="polite">—</span><button id="next" aria-label="Następny kod">Dalej →</button></div>
+</div></section>
+
+<style>
+#scan{position:fixed;inset:0;z-index:50;background:#000;color:#fff;display:none;height:100dvh}
+#scan.on{display:block}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(80vw,440px);aspect-ratio:10/7;border-radius:18px;border:3px solid #fff;box-shadow:0 0 0 200vmax rgba(0,0,0,.5);transition:border-color .2s,transform .2s}
+#frame.hit{border-color:#4fd29a;transform:translate(-50%,-50%) scale(1.04)}
+#hint{position:absolute;left:0;right:0;top:calc(44% - min(28vw,154px) - 58px);text-align:center;font-weight:700;font-size:18px;text-shadow:0 1px 4px #000;padding:0 16px}
+.bar{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;padding:max(12px,env(safe-area-inset-top)) 12px 12px}
+.bar button{background:rgba(0,0,0,.55);color:#fff;border-color:rgba(255,255,255,.35)}
+.bar .sp{flex:1}
+#toast{position:absolute;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));background:#fff;color:#111a2e;border-radius:16px;padding:14px 16px;transform:translateY(0);transition:transform .25s,opacity .25s}
+#toast.idle{opacity:.92}
+#toast .big{font-size:24px}
+#tMeta{font-size:14px;color:#566079;margin-top:4px;overflow-wrap:anywhere}
+#tDbg{font-size:12px;color:#566079;margin-top:6px}
+#tName.ok{color:#137a4b}
+</style>
+<div id="scan" role="dialog" aria-modal="true" aria-label="Skaner kodów">
+  <video id="vid" playsinline muted autoplay></video>
+  <div id="frame"></div>
+  <div id="hint">Umieść kod w ramce</div>
+  <div class="bar"><button id="close">Zamknij</button><span class="sp"></span><button id="zoom" hidden>2×</button><button id="torch" hidden>Latarka</button></div>
+  <div id="toast" class="idle">
+    <div class="big" id="tName">Szukam kodu…</div>
+    <div id="tMeta">Zeskanowane: 0</div>
+    <div id="tDbg"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.js" async id="libWasm"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.23.0/umd/index.min.js" async id="libJs"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const WASM_BASE='https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/';
+const NAMES={native:'Wbudowany (BarcodeDetector)',wasm:'ZXing WASM 3.1.8',js:'ZXing JS 0.23.0'};
+const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
+const UNLOCK=1200;
+/* przykładowe produkty dla kodów testowych */
+const CAT={'5901234123457':['Mleko 2% 1 l','3,49 zł'],'5900690100019':['Chleb pszenny 500 g','4,99 zł'],'5902450000713':['Masło 82% 200 g','7,99 zł'],'5900011111113':['Woda niegazowana 1,5 l','2,29 zł'],'5905123001239':['Jogurt naturalny 400 g','3,79 zł'],'5907771000558':['Jajka 10 szt.','11,99 zł']};
+const S={rows:[],perf:{},engine:'auto',res:'1280',cam:'',model:''};
+const E={native:null,wasm:null,js:null};
+let stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const med=a=>{a=a.filter(x=>x!=null);if(!a.length)return null;const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+const pct=(a,p)=>{if(!a.length)return null;const b=[...a].sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.ceil(p*b.length)-1)]};
+const fms=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(1).replace('.',',')+' s';
+const FMT={EAN13:'EAN-13',EAN8:'EAN-8',UPCA:'UPC-A',UPCE:'UPC-E',CODE128:'Code 128',QRCODE:'QR'};
+const fmtF=f=>{const k=String(f||'').toUpperCase().replace(/[-_ ]/g,'');return FMT[k]||k};
+const resL=r=>`${r}×${Math.round(r*(+r===640?.75:.5625))}`;
+const prod=t=>CAT[t]?CAT[t][0]:null;
+const now=()=>performance.now();
+const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+const eng=()=>S.engine!=='auto'&&E[S.engine]?S.engine:(E.native?'native':E.wasm?'wasm':E.js?'js':'');
+const key=()=>`${eng()}|${S.res}`;
+function save(){try{localStorage.setItem('skanTest',JSON.stringify(S))}catch(e){}}
+function load(){try{return JSON.parse(localStorage.getItem('skanTest')||'{}')}catch(e){return{}}}
+
+/* ---------- silniki odczytu ---------- */
+async function initNative(){
+  if(!('BarcodeDetector' in window))return null;
+  try{
+    const f=await BarcodeDetector.getSupportedFormats();
+    const want=['ean_13','ean_8','upc_a','upc_e','code_128','qr_code'].filter(x=>f.includes(x));
+    if(!want.includes('ean_13'))return null;
+    const d=new BarcodeDetector({formats:want});
+    return async src=>{const r=await d.detect(src);return r[0]?{text:r[0].rawValue,format:r[0].format}:null};
+  }catch(e){return null}
+}
+async function initWasm(){
+  if(!window.ZXingWASM)return null;
+  try{
+    await Promise.race([ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?WASM_BASE+p:pre+p},fireImmediately:true}),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
+    const live={formats:['EAN13','EAN8','UPCA','UPCE','Code128','QRCode'],tryHarder:false,maxNumberOfSymbols:1},still={...live,tryHarder:true};
+    return async(src,isStill)=>{
+      const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:live);
+      const v=r.find(x=>x.isValid);return v?{text:v.text,format:v.format}:null;
+    };
+  }catch(e){console.warn('wasm',e);return null}
+}
+function initJs(){
+  const Z=window.ZXing;if(!Z)return null;
+  const F=Z.BarcodeFormat;
+  const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.QR_CODE]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
+  const live=mk(false),still=mk(true);
+  return async(src,isStill)=>{
+    try{const r=(isStill?still:live).decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src))));return{text:r.getText(),format:F[r.getBarcodeFormat()]}}
+    catch(e){if(!(e instanceof Z.NotFoundException||e instanceof Z.ChecksumException||e instanceof Z.FormatException))console.warn(e);return null}
+  };
+}
+const waitLib=(id,g)=>new Promise(r=>{const s=$(id);if(window[g]||s.dataset.done)return r();s.addEventListener('load',r);s.addEventListener('error',r);setTimeout(r,15000)});
+async function initEngines(){
+  E.native=await initNative();
+  await waitLib('libJs','ZXing');E.js=initJs();drawSheet();
+  await waitLib('libWasm','ZXingWASM');E.wasm=await initWasm();
+  $('eng').innerHTML=`<option value="auto">Automatycznie</option>`+Object.keys(NAMES).map(k=>`<option value="${k}"${E[k]?'':' disabled'}>${NAMES[k]}${E[k]?'':' (niedostępny)'}</option>`).join('');
+  if(S.engine!=='auto'&&!E[S.engine])S.engine='auto';
+  $('eng').value=S.engine;render();
+}
+async function decode(src,isStill){const k=eng();return k?E[k](src,isStill):null}
+
+/* ---------- sygnały ---------- */
+const hap=document.createElement('label');hap.innerHTML='<input type="checkbox" switch>';hap.style.display='none';hap.setAttribute('aria-hidden','true');document.body.append(hap);
+function ensureAudio(){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume?.()}catch(e){}}
+function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=1500;g.gain.value=.09;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.08)}catch(e){}}
+function buzz(){if(navigator.vibrate){navigator.vibrate(70);return}try{hap.click()}catch(e){}}
+
+/* ---------- aparat i skaner ---------- */
+async function openScanner(){
+  ensureAudio();
+  $('scan').classList.add('on');document.body.style.overflow='hidden';
+  $('tName').textContent='Uruchamiam aparat…';$('tName').className='big';$('tMeta').textContent='';$('tDbg').textContent='';
+  const r=+S.res,v={width:{ideal:r},height:{ideal:Math.round(r*(r===640?.75:.5625))}};
+  if(S.cam)v.deviceId={exact:S.cam};else v.facingMode={ideal:'environment'};
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Brak dostępu do aparatu w tej przeglądarce');
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:v});
+  }catch(e){closeScanner();return blocked(e)}
+  track=stream.getVideoTracks()[0];camLabel=track.label||'';
+  const vid=$('vid');vid.srcObject=stream;
+  try{await vid.play()}catch(e){}
+  await new Promise(r=>vid.videoWidth?r():vid.addEventListener('loadedmetadata',r,{once:true}));
+  const caps=track.getCapabilities?.()||{};
+  $('torch').hidden=!caps.torch;torchOn=false;
+  $('zoom').hidden=!(caps.zoom&&caps.zoom.max>=2);zoomed=false;$('zoom').textContent='2×';
+  $('blocked').style.display='none';
+  count=0;lock=null;openT=base=now();frames=0;
+  $('tName').textContent='Szukam kodu…';$('tMeta').textContent='Zeskanowane: 0';
+  listCams();render();startLoop();
+}
+function closeScanner(){
+  stopLoop();
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=track=null;$('vid').srcObject=null;
+  $('scan').classList.remove('on');document.body.style.overflow='';render();
+}
+function blocked(e){
+  const inFrame=window.self!==window.top;
+  $('blocked').style.display='block';$('photo').style.display='block';
+  $('blocked').innerHTML=`<b>Aparat na żywo jest niedostępny.</b> ${inFrame?'Ta strona jest otwarta w ramce (np. w Claude), która blokuje kamerę. Użyj trybu zdjęcia poniżej albo otwórz stronę pod zwykłym adresem https.':'Zezwól na dostęp do aparatu w ustawieniach przeglądarki i spróbuj ponownie.'} <small>(${esc(e.name||'')}: ${esc(e.message||e)})</small>`;
+}
+async function listCams(){
+  try{
+    const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==='videoinput');
+    $('cam').innerHTML=`<option value="">tylny (domyślny)</option>`+d.map((x,i)=>`<option value="${esc(x.deviceId)}">${esc(x.label||'Aparat '+(i+1))}</option>`).join('');
+    $('cam').value=S.cam||'';
+  }catch(e){}
+}
+
+/* ---------- pętla: odczyt tylko z obszaru ramki ---------- */
+function grab(){
+  const v=$('vid'),vw=v.videoWidth,vh=v.videoHeight;if(!vw)return null;
+  const R=v.getBoundingClientRect(),F=$('frame').getBoundingClientRect();
+  const s=Math.max(R.width/vw,R.height/vh),ox=(vw*s-R.width)/2,oy=(vh*s-R.height)/2;
+  let x=(F.left-R.left+ox)/s,y=(F.top-R.top+oy)/s,w=F.width/s,h=F.height/s;
+  x=Math.max(0,x);y=Math.max(0,y);w=Math.min(vw-x,w);h=Math.min(vh-y,h);
+  const k=Math.min(1,800/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+  cx.drawImage(v,x,y,w,h,0,0,cv.width,cv.height);return cv;
+}
+const perf=()=>S.perf[key()]||(S.perf[key()]={frames:0,ms:0,dec:[]});
+const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+const next=()=>{if(running)hasRVFC?$('vid').requestVideoFrameCallback(loop):requestAnimationFrame(loop)};
+function startLoop(){if(running)return;running=true;runT=now();next()}
+function stopLoop(){if(!running)return;running=false;perf().ms+=now()-runT;save()}
+async function loop(){
+  if(!running)return;
+  const c=grab();
+  if(c){
+    const t0=now(),r=await decode(c,false),t=now(),p=perf();
+    p.frames++;p.dec.push(Math.round(t-t0));if(p.dec.length>400)p.dec.shift();frames++;
+    if(!running)return;
+    if(lock){if(r&&r.text===lock.text){lock.seen=t;base=t}else if(t-lock.seen>UNLOCK)lock=null}
+    if(r&&(!lock||r.text!==lock.text))onRead(r,t);
+    if(t-dbgT>500){dbgT=t;const rate=p.ms+t-runT>0?p.frames/((p.ms+t-runT)/1000):0;$('tDbg').textContent=`${NAMES[eng()]||''} · klatka ${fms(med(p.dec.slice(-60)))} · ${rate.toFixed(1).replace('.',',')} kl./s · ${$('vid').videoWidth}×${$('vid').videoHeight}`}
+  }
+  next();
+}
+function onRead(r,t){
+  const ms=t-base,text=r.text,format=fmtF(r.format),name=prod(text);
+  lock={text,seen:t};base=t;count++;
+  add({mode:'live',ok:true,ms,text,format,frames});frames=0;
+  const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
+  beep();buzz();
+  $('tName').textContent=name||(format==='QR'?'Kod QR':'Nieznany produkt');$('tName').className='big ok';
+  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${text} · odczyt w ${fms(ms)} · zeskanowane: ${count}`;
+  $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${text}`;
+}
+function add(o){S.rows.push({...o,eng:eng(),res:S.res,at:stamp()});save();render()}
+
+/* ---------- tryb zdjęcia ---------- */
+async function onShot(f){
+  if(!f)return;
+  const tTap=shotT||now();shotT=0;
+  try{
+    const bmp=await createImageBitmap(f),k=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+    cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);cx.drawImage(bmp,0,0,cv.width,cv.height);
+    const t0=now(),r=await decode(cv,true),dec=now()-t0,total=now()-tTap;
+    add({mode:'photo',ok:!!r,ms:total,dec,text:r?.text,format:fmtF(r?.format)});
+    $('lTime').textContent=r?fms(total):'brak';
+    $('lText').textContent=r?`${prod(r.text)||fmtF(r.format)} · ${r.text} · sam odczyt ${fms(dec)}`:`Nie odczytano kodu (odczyt trwał ${fms(dec)})`;
+    if(r){beep();buzz()}
+  }catch(e){$('lText').textContent='Nie udało się otworzyć zdjęcia: '+(e.message||e)}
+  $('shot').value='';
+}
+
+/* ---------- widok wyników ---------- */
+function stats(rows,mode){
+  const r=rows.filter(x=>x.mode===mode),ok=r.filter(x=>x.ok),t=ok.map(x=>x.ms);
+  return{n:r.length,ok:ok.length,med:med(t),p90:pct(t,.9)};
+}
+function render(){
+  const k=eng();
+  $('sEng').textContent=k?NAMES[k]:'ładowanie…';
+  $('sCam').textContent=stream?`${$('vid').videoWidth}×${$('vid').videoHeight}${camLabel?' · '+camLabel:''}`:'wyłączony';
+  $('res').value=S.res;if(document.activeElement!==$('model'))$('model').value=S.model||'';
+  const rows=S.rows.filter(x=>x.eng===k&&x.res===S.res),a=stats(rows,'live'),f=stats(rows,'photo'),p=S.perf[key()];
+  $('cur').textContent=`Kafelki dotyczą bieżących ustawień: ${k?NAMES[k]:'—'}, ${resL(S.res)}.`;
+  const rate=p&&p.ms>0?p.frames/(p.ms/1000):null;
+  const T=[
+    ['Czas do odczytu: mediana',fms(a.med),1],['9 na 10 odczytów do',fms(a.p90)],
+    ['Odczytane kody',a.n||'—'],['Produktów na minutę',a.med?Math.round(60000/a.med):'—',1],
+    ['Analiza jednej klatki',fms(p?med(p.dec):null)],['Klatek na sekundę',rate?rate.toFixed(1).replace('.',','):'—']
+  ];
+  if(f.n)T.push(['Zdjęcie: mediana całości',fms(f.med)],['Odczytane ze zdjęć',`${f.ok} / ${f.n}`]);
+  $('tiles').innerHTML=T.map(([l,v,key])=>`<div class="tile${key?' key':''}"><small>${l}</small><div class="big">${v}</div></div>`).join('');
+  $('goal').innerHTML=a.n>=5?`Próg z planu, typowy odczyt do 3 s: <b class="${a.med<=3000?'ok':'bad'}">${a.med<=3000?'spełniony':'za wolno'}</b>. Czas liczy się od chwili, gdy poprzedni kod zniknął z ramki (albo od otwarcia skanera).`:'Po 5 odczytach pojawi się porównanie z progiem z planu.';
+  $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):'brak'}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
+}
+function report(){
+  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}`];
+  const groups=[...new Set(S.rows.map(x=>`${x.eng}|${x.res}`).concat(Object.keys(S.perf)))];
+  for(const g of groups){
+    const [e,r]=g.split('|'),rows=S.rows.filter(x=>x.eng===e&&x.res===r),p=S.perf[g];
+    L.push('',`== ${NAMES[e]||e}, ${resL(r)} ==`);
+    const a=stats(rows,'live'),f=stats(rows,'photo');
+    if(a.n)L.push(`Skaner: ${a.n} odczytów, mediana czasu ${fms(a.med)}, 90% do ${fms(a.p90)}`);
+    if(f.n)L.push(`Zdjęcie: ${f.ok}/${f.n} odczytów, mediana całości ${fms(f.med)}, sam odczyt ${fms(med(rows.filter(x=>x.mode==='photo').map(x=>x.dec)))}`);
+    for(const m of['aim','series']){const s=stats(rows,m);if(s.n)L.push(`${MODES[m]} (starsza wersja): ${s.ok}/${s.n}, mediana ${fms(s.med)}`)}
+    if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s`);
+  }
+  L.push('','Lista:');
+  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):'BRAK'} ${x.format||''} ${x.text||''} [${x.eng} ${resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
+  return L.join('\n');
+}
+
+/* ---------- kody testowe ---------- */
+const LP=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+const RP=LP.map(p=>p.replace(/./g,b=>b==='1'?'0':'1')),GP=RP.map(p=>[...p].reverse().join(''));
+const PAR=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+function ean13(d12){
+  const d=[...d12].map(Number);const sum=d.reduce((s,x,i)=>s+x*(i%2?3:1),0);d.push((10-sum%10)%10);
+  let bits='101';for(let i=1;i<7;i++)bits+=(PAR[d[0]][i-1]==='L'?LP:GP)[d[i]];bits+='01010';for(let i=7;i<13;i++)bits+=RP[d[i]];bits+='101';
+  const q=11,W=(95+2*q)*2,guard=i=>i<3||(i>=45&&i<50)||i>=92;let rects='';
+  for(let i=0;i<95;i++)if(bits[i]==='1')rects+=`<rect x="${(q+i)*2}" y="4" width="2" height="${guard(i)?74:66}"/>`;
+  const code=d.join(''),t=(x,s)=>`<text x="${x}" y="90" font-size="15" font-family="monospace" text-anchor="middle">${s}</text>`;
+  return{code,svg:`<svg viewBox="0 0 ${W} 96" role="img" aria-label="EAN-13 ${code}"><rect width="${W}" height="96" fill="#fff"/>${rects}${t(q*2-8,code[0])}${t((q+24)*2,code.slice(1,7))}${t((q+70)*2,code.slice(7))}</svg>`};
+}
+function qr(text){
+  const Z=window.ZXing;if(!Z)return'';
+  const m=new Z.QRCodeWriter().encode(text,Z.BarcodeFormat.QR_CODE,0,0,new Map([[Z.EncodeHintType.MARGIN,4]]));
+  let p='';for(let y=0;y<m.getHeight();y++)for(let x=0;x<m.getWidth();x++)if(m.get(x,y))p+=`M${x} ${y}h1v1h-1z`;
+  return`<svg viewBox="0 0 ${m.getWidth()} ${m.getHeight()}" shape-rendering="crispEdges" role="img" aria-label="QR ${esc(text)}"><rect width="100%" height="100%" fill="#fff"/><path d="${p}"/></svg>`;
+}
+let cur=0,swipeT=0;
+function drawSheet(){
+  const eans=['590123412345','590069010001','590245000071','590001111111','590512300123','590777100055'].map(ean13);
+  const qrs=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
+  const items=eans.map(e=>({svg:e.svg,l:`${prod(e.code)} · ${CAT[e.code][1]}`})).concat(qrs.map(t=>({svg:qr(t),l:`QR · ${esc(t)}`,q:1})));
+  $('sheet').innerHTML=items.map((x,i)=>`<div class="slide" role="group" aria-label="${i+1} z ${items.length}"><div class="code${x.q?' q':''}">${x.svg}<small>${x.l}</small></div></div>`).join('');
+  pos();
+}
+const slideAt=()=>{const c=$('sheet');return c.clientWidth?Math.round(c.scrollLeft/c.clientWidth):0};
+function pos(){const n=$('sheet').children.length;$('pos').textContent=n?`${cur+1} / ${n}`:'—'}
+function step(d){
+  const c=$('sheet'),n=c.children.length;if(!n)return;
+  cur=(cur+d+n)%n;pos();
+  c.scrollTo({left:cur*c.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+
+/* ---------- zdarzenia ---------- */
+$('open').addEventListener('click',openScanner);
+$('close').addEventListener('click',closeScanner);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)closeScanner()});
+$('torch').addEventListener('click',async()=>{try{torchOn=!torchOn;await track.applyConstraints({advanced:[{torch:torchOn}]});$('torch').textContent=torchOn?'Latarka wył.':'Latarka'}catch(e){torchOn=false}});
+$('zoom').addEventListener('click',async()=>{try{zoomed=!zoomed;await track.applyConstraints({advanced:[{zoom:zoomed?2:1}]});$('zoom').textContent=zoomed?'1×':'2×'}catch(e){zoomed=false}});
+$('prev').addEventListener('click',()=>step(-1));
+$('next').addEventListener('click',()=>step(1));
+$('sheet').addEventListener('scroll',()=>{clearTimeout(swipeT);swipeT=setTimeout(()=>{cur=slideAt();pos()},150)},{passive:true});
+addEventListener('resize',()=>{const c=$('sheet');c.scrollLeft=cur*c.clientWidth;pos()});
+addEventListener('keydown',e=>{if(stream||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)||e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='ArrowRight'){step(1);e.preventDefault()}if(e.key==='ArrowLeft'){step(-1);e.preventDefault()}});
+$('eng').addEventListener('change',e=>{S.engine=e.target.value;save();render()});
+$('res').addEventListener('change',e=>{S.res=e.target.value;save();render()});
+$('cam').addEventListener('change',e=>{S.cam=e.target.value;save()});
+$('model').addEventListener('input',e=>{S.model=e.target.value;save()});
+$('shot').addEventListener('click',()=>{ensureAudio();shotT=now()});
+$('shot').addEventListener('change',e=>onShot(e.target.files[0]));
+$('copy').addEventListener('click',async()=>{
+  const t=report(),ta=$('rep');
+  try{await navigator.clipboard.writeText(t);$('copy').textContent='Skopiowano';setTimeout(()=>$('copy').textContent='Kopiuj wyniki',1500)}
+  catch(e){ta.style.display='block';ta.value=t;ta.focus();ta.select();$('copy').textContent='Zaznacz tekst poniżej i skopiuj'}
+});
+let armed=false;
+$('clear').addEventListener('click',()=>{if(!armed){armed=true;$('clear').textContent='Na pewno? Naciśnij jeszcze raz';setTimeout(()=>{armed=false;$('clear').textContent='Wyczyść'},3000);return}
+  armed=false;$('clear').textContent='Wyczyść';S.rows=[];S.perf={};save();render()});
+for(const id of['libWasm','libJs'])$(id).addEventListener('load',()=>$(id).dataset.done=1,{once:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeScanner()});
+addEventListener('claude:export',e=>e.detail.setRows('#list',S.rows.map((x,i)=>({'#':i+1,'Tryb':MODES[x.mode]||x.mode,'Produkt':prod(x.text)||'','Kod':x.text||'','Czas':x.ok?fms(x.ms):'brak','Silnik':NAMES[x.eng]||x.eng,'Rozdzielczość':resL(x.res),'Godzina':x.at}))));
+
+const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});render();initEngines()};
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
