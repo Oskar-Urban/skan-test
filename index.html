@@ -71,7 +71,7 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
     <summary>Ustawienia skanera</summary>
     <div class="row">
       <label>Silnik<select id="eng"></select></label>
-      <label>Rozdzielczość<select id="res"><option value="640">640 × 480</option><option value="1280">1280 × 720</option><option value="1920">1920 × 1080</option></select></label>
+      <label>Rozdzielczość<select id="res"><option value="auto">Automatycznie (zalecane)</option><option value="640">640 × 480</option><option value="1280">1280 × 720</option><option value="1920">1920 × 1080</option></select></label>
       <label>Aparat<select id="cam"><option value="">tylny (domyślny)</option></select></label>
       <label>Drugi kod produktu blokuje odczyt, gdy widać go<select id="zone"><option value="screen">na całym ekranie</option><option value="frame">tylko w ramce</option></select></label>
     </div>
@@ -135,7 +135,7 @@ td.c small,td.n small{display:block;color:var(--mute)}
 <section id="codes" class="wrap"><div class="panel">
   <h2>Kody testowe</h2>
   <p class="noprint" style="margin:0 0 12px;color:var(--mute);font-size:15px">Otwórz tę stronę na komputerze i skanuj telefonem z ekranu, po jednym kodzie. Przełączaj przyciskami albo strzałkami na klawiaturze. Kody, produkty i ceny są przykładowe.</p>
-  <p class="noprint" style="margin:0 0 12px;color:var(--mute);font-size:15px">Skaner zna też cztery prawdziwe produkty ze zdjęć: produkt PepsiCo (5900259143914), herbatniki z etykietą sklepu (2230112968693), napój z USA (kod UPC 850632006686) i książkę wydawnictwa Marginesy (9788366671898). Skanuj je bezpośrednio z opakowań.</p>
+  <p class="noprint" style="margin:0 0 12px;color:var(--mute);font-size:15px">Skaner zna też cztery prawdziwe produkty ze zdjęć: chipsy Lay’s Oven Baked Gniazdka (5900259143914), ciastka Mulino Bianco Tarallucci (kod producenta 8076809572828 albo DataMatrix z etykiety sklepu 2230112968693, oba to ten sam produkt), Ketone-IQ Energy Shot (kod UPC 850632006686) i książkę Richarda Rhodesa „Jak powstała bomba atomowa” (9788366671898). Skanuj je bezpośrednio z opakowań.</p>
   <div class="car" id="sheet" tabindex="0" aria-label="Kody testowe" aria-roledescription="karuzela"></div>
   <div class="nav noprint"><button id="prev" aria-label="Poprzedni kod">← Wstecz</button><span id="pos" aria-live="polite">—</span><button id="next" aria-label="Następny kod">Dalej →</button></div>
 </div></section>
@@ -184,18 +184,21 @@ const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
    - klatka z więcej niż jednym kodem blokuje odczyt (stan „dwa kody”);
    - po odczycie skaner czeka co najmniej COOLDOWN ms i aż odczytany kod zniknie z ramki:
      na ABSENT_SAME ms, gdy ma się znowu policzyć ten sam kod, albo na ABSENT_OTHER ms, gdy w ramce jest już inny kod. */
-const VER='2026-12-18c',NEED_UNK=6;
+const VER='2026-12-18d',NEED_UNK=6;
 const COOLDOWN=800,ABSENT_SAME=1200,ABSENT_OTHER=400,WIN=8,NEED=3;
 const QRS=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
 const known=t=>!!CAT[t]||QRS.includes(t);
 const EAN_SHEET=['5901234123457','5900690100019','5902450000713','5900011111113','5905123001239','5907771000558'];
 /* przykładowe produkty dla kodów testowych */
-const CAT={/* produkty z Twoich zdjęć (18.12.2026) */'5900259143914':['Produkt PepsiCo','cena nieznana'],'2230112968693':['Herbatniki z jajkami 350 g, etykieta sklepu','8,99 zł'],'0850632006686':['Napój w butelkach 6 × 59 ml, kod UPC z USA','cena nieznana'],'9788366671898':['Książka, wyd. Marginesy','74,90 zł'],
+const CAT={/* produkty z Twoich zdjęć (18.12.2026) */'5900259143914':['Lay’s Oven Baked Gniazdka ziemniaczane o smaku prażonej cebulki 105 g','cena nieznana'],'8076809572828':['Mulino Bianco Tarallucci 350 g','8,99 zł'],'0850632006686':['Ketone-IQ Energy Shot Original 6 × 59 ml','cena nieznana'],'9788366671898':['Richard Rhodes, Jak powstała bomba atomowa (Marginesy)','74,90 zł'],
  /* arkusz testowy */'5901234123457':['Mleko 2% 1 l','3,49 zł'],'5900690100019':['Chleb pszenny 500 g','4,99 zł'],'5902450000713':['Masło 82% 200 g','7,99 zł'],'5900011111113':['Woda niegazowana 1,5 l','2,29 zł'],'5905123001239':['Jogurt naturalny 400 g','3,79 zł'],'5907771000558':['Jajka 10 szt.','11,99 zł']};
-const S={rows:[],perf:{},engine:'auto',res:'1920',cam:'',model:'',zone:'screen',v:2};
+/* inne kody tego samego produktu: kod etykiety sklepu na Tarallucci → kod producenta */
+const ALIAS={'2230112968693':'8076809572828'};
+const S={rows:[],perf:{},engine:'auto',res:'auto',cam:'',model:'',zone:'screen',v:3};
 const E={native:null,wasm:null,js:null};
-let first={},qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
+let rawOf={},first={},qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+let capC=1600,capF=960;
 const cv2=document.createElement('canvas'),cx2=cv2.getContext('2d',{willReadFrequently:true});
 let fno=0;
 
@@ -205,7 +208,7 @@ const pct=(a,p)=>{if(!a.length)return null;const b=[...a].sort((x,y)=>x-y);retur
 const fms=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(1).replace('.',',')+' s';
 const FMT={EAN13:'EAN-13',EAN8:'EAN-8',UPCA:'UPC-A',UPCE:'UPC-E',CODE128:'Code 128',QRCODE:'QR',DATAMATRIX:'DataMatrix'};
 const fmtF=f=>{const k=String(f||'').toUpperCase().replace(/[-_ ]/g,'');return FMT[k]||k};
-const resL=r=>`${r}×${Math.round(r*(+r===640?.75:.5625))}`;
+const resL=r=>r==='auto'?'rozdzielczość automatyczna':`${r}×${Math.round(r*(+r===640?.75:.5625))}`;
 const prod=t=>CAT[t]?CAT[t][0]:null;
 const now=()=>performance.now();
 const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
@@ -278,7 +281,8 @@ async function openScanner(){
   ensureAudio();
   $('scan').classList.add('on');document.body.style.overflow='hidden';
   $('tName').textContent='Uruchamiam aparat…';$('tName').className='big';$('tMeta').textContent='';$('tDbg').textContent='';
-  const r=+S.res,v={width:{ideal:r},height:{ideal:Math.round(r*(r===640?.75:.5625))}};
+  /* automatycznie: prosimy o Full HD (1920×1080), aparat daje najbliższą obsługiwaną; analizę zmniejsza grab(), gdy telefon nie nadąża */
+  const r=S.res==='auto'?1920:+S.res,v={width:{ideal:r},height:{ideal:Math.round(r*(r===640?.75:.5625))}};
   if(S.cam)v.deviceId={exact:S.cam};else v.facingMode={ideal:'environment'};
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('Brak dostępu do aparatu w tej przeglądarce');
@@ -292,7 +296,7 @@ async function openScanner(){
   $('torch').hidden=!caps.torch;torchOn=false;
   $('zoom').hidden=!(caps.zoom&&caps.zoom.max>=2);zoomed=false;$('zoom').textContent='2×';
   $('blocked').style.display='none';
-  count=0;qty={};lock=null;hist=[];seenAt={};first={};fmtOf={};accepted=new Set();acceptT=0;state='';setState('ready');openT=base=now();frames=0;
+  count=0;qty={};lock=null;hist=[];seenAt={};first={};rawOf={};capC=1600;capF=960;fmtOf={};accepted=new Set();acceptT=0;state='';setState('ready');openT=base=now();frames=0;
   $('tName').textContent='Szukam kodu…';$('tMeta').textContent='Zeskanowane: 0';
   listCams();render();startLoop();
 }
@@ -323,11 +327,11 @@ function grab(){
   const fx=(F.left-R.left+ox)/s,fy=(F.top-R.top+oy)/s,fw=F.width/s,fh=F.height/s;
   /* 1) ramka w pełnej rozdzielczości: z niej przyjmujemy odczyt;
      2) cały widoczny obraz, zmniejszony: tylko do wykrycia drugiego kodu i kodu przeciętego krawędzią ramki */
-  const k=Math.min(1,1600/Math.max(fw,fh));cv.width=Math.round(fw*k);cv.height=Math.round(fh*k);
+  const k=Math.min(1,capC/Math.max(fw,fh));cv.width=Math.round(fw*k);cv.height=Math.round(fh*k);
   cx.drawImage(v,fx,fy,fw,fh,0,0,cv.width,cv.height);
   if(S.zone==='frame')return{crop:cv,full:null,fr:null};
   let x=Math.max(0,ox/s),y=Math.max(0,oy/s),w=Math.min(vw-x,R.width/s),h=Math.min(vh-y,R.height/s);
-  const k2=Math.min(1,960/Math.max(w,h));cv2.width=Math.round(w*k2);cv2.height=Math.round(h*k2);
+  const k2=Math.min(1,capF/Math.max(w,h));cv2.width=Math.round(w*k2);cv2.height=Math.round(h*k2);
   cx2.drawImage(v,x,y,w,h,0,0,cv2.width,cv2.height);
   return{crop:cv,full:cv2,fr:{x:(fx-x)*k2,y:(fy-y)*k2,w:fw*k2,h:fh*k2}};
 }
@@ -342,10 +346,13 @@ async function loop(){
   if(g){
     const bi=fno++&1,t0=now(),rc=await decode(g.crop,false,bi),rf=g.full?await decode(g.full,false,bi):[],res=rc.concat(rf),t=now(),p=perf();
     p.frames++;p.dec.push(Math.round(t-t0));if(p.dec.length>400)p.dec.shift();frames++;
+    /* telefon nie nadąża z 30 klatkami/s: zmniejszamy analizowany obraz (nie mniej niż 800 / 480 px) */
+    if(S.res==='auto'&&p.frames%30===0){const m=med(p.dec.slice(-30));if(m>40&&capC>800){capC=Math.max(800,Math.round(capC*.8));capF=Math.max(480,Math.round(capF*.8));p.cap=capC}}
     if(!running)return;
     const texts=[...new Set(res.map(keyOf))];
     for(const k in first)if(t-seenAt[k]>1500)delete first[k];
-    for(const x of res){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format;if(!(k in first))first[k]=t}
+    /* najpierw cały ekran, potem ramka: zapamiętany kod i format pochodzą z ramki, gdy kod jest w niej */
+    for(const x of rf.concat(rc)){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format;rawOf[k]=codeOf(x);if(!(k in first))first[k]=t}
     const entry=classify(rc,rf,g);
     if(entry==='MULTI')p.multi=(p.multi||0)+1;
     hist.push(entry);if(hist.length>WIN)hist.shift();
@@ -376,7 +383,8 @@ function prodNum(text,format){
   }
   return null;
 }
-const keyOf=x=>prodNum(x.text,x.format)||x.text;
+const codeOf=x=>prodNum(x.text,x.format)||x.text;
+const keyOf=x=>{const c=codeOf(x);return ALIAS[c]||c};
 function groups(res){
   const m=new Map();
   for(const x of res){const k=keyOf(x);if(!m.has(k))m.set(k,{k,prod:!!prodNum(x.text,x.format),format:x.format,xs:[]});m.get(k).xs.push(x)}
@@ -399,7 +407,7 @@ function classify(rc,rf,g){
 function classifyStill(res){
   const u=groups(res),prods=u.filter(e=>e.prod);
   if(prods.length>1||(!prods.length&&u.length>1))return{multi:true};
-  const e=prods[0]||u[0];return{r:e?{text:e.k,format:e.format}:null};
+  const e=prods[0]||u[0];return{r:e?{text:e.k,code:codeOf(e.xs[0]),format:e.format}:null};
 }
 /* czy kod (jego narożniki) mieści się w ramce, z małym zapasem */
 function inFrame(pts,fr){
@@ -425,22 +433,22 @@ function setState(st){
   $('hint').textContent=st==='amb'?(S.zone==='frame'?'W ramce jest więcej niż jeden kod. Pokaż tylko jeden.':'Widać więcej niż jeden kod produktu. Pokaż tylko jeden.'):st==='out'?'Umieść cały kod w ramce':st==='lock'?'Dodano. Odsuń kod z ramki.':st==='lockU'?'Nie dodano. Odsuń kod z ramki.':'Umieść kod w ramce';
 }
 function onRead(text,fmt,t){
-  const ms=t-base,rec=t-(first[text]??t),format=fmtF(fmt),name=prod(text);delete first[text];
+  const ms=t-base,rec=t-(first[text]??t),format=fmtF(fmt),name=prod(text),code=rawOf[text]||text;delete first[text];
   if(!known(text)){
     lock={text,seen:t,unk:true};acceptT=t;base=t;hist=[];accepted.add(text);setState('lockU');
-    add({mode:'live',ok:false,unk:true,ms,rec,text,format,frames});frames=0;
+    add({mode:'live',ok:false,unk:true,ms,rec,text,code,format,frames});frames=0;
     buzz();
     $('tName').textContent='Nieznany kod, nie dodano';$('tName').className='big';
     $('tMeta').textContent=`${format} ${text} · tego kodu nie ma w katalogu testowym · zeskanowane: ${count}`;
     return;
   }
   lock={text,seen:t};acceptT=t;base=t;hist=[];accepted.add(text);count++;setState('lock');const q=qty[text]=(qty[text]||0)+1;
-  add({mode:'live',ok:true,ms,rec,text,format,frames,q});frames=0;
+  add({mode:'live',ok:true,ms,rec,text,code,format,frames,q});frames=0;
   const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
   beep();buzz();
   $('tName').textContent=(name||(format==='QR'?'Kod QR':'Nieznany produkt'))+(q>1?` · ${q}. sztuka`:'');$('tName').className='big ok';
-  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${text} · od poprzedniego ${fms(ms)} · rozpoznanie ${fms(rec)} · zeskanowane: ${count}`;
-  $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${text}`;
+  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${code} · od poprzedniego ${fms(ms)} · rozpoznanie ${fms(rec)} · zeskanowane: ${count}`;
+  $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${code}`;
 }
 function add(o){const v=$('vid');S.rows.push({...o,ver:VER,eng:eng(),res:S.res,v:v.videoWidth?`${v.videoWidth}×${v.videoHeight}`:'',at:stamp()});save();render()}
 
@@ -453,9 +461,9 @@ async function onShot(f){
     cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);cx.drawImage(bmp,0,0,cv.width,cv.height);
     const t0=now(),all=await decode(cv,true),dec=now()-t0,total=now()-tTap;
     const cs=classifyStill(all),multi=!!cs.multi,r=multi?null:cs.r;
-    add({mode:'photo',ok:!!r,ms:total,dec,text:r?.text,format:fmtF(r?.format),multi});
+    add({mode:'photo',ok:!!r,ms:total,dec,text:r?.text,code:r?.code,format:fmtF(r?.format),multi});
     $('lTime').textContent=r?fms(total):'brak';
-    $('lText').textContent=r?`${prod(r.text)||fmtF(r.format)} · ${r.text} · sam odczyt ${fms(dec)}`:multi?'Na zdjęciu jest więcej niż jeden kod, więc żadnego nie przyjęto.':`Nie odczytano kodu (odczyt trwał ${fms(dec)})`;
+    $('lText').textContent=r?`${prod(r.text)||fmtF(r.format)} · ${r.code} · sam odczyt ${fms(dec)}`:multi?'Na zdjęciu jest więcej niż jeden kod, więc żadnego nie przyjęto.':`Nie odczytano kodu (odczyt trwał ${fms(dec)})`;
     if(r){beep();buzz()}
   }catch(e){$('lText').textContent='Nie udało się otworzyć zdjęcia: '+(e.message||e)}
   $('shot').value='';
@@ -482,7 +490,7 @@ function render(){
   if(f.n)T.push(['Zdjęcie: mediana całości',fms(f.med)],['Odczytane ze zdjęć',`${f.ok} / ${f.n}`]);
   $('tiles').innerHTML=T.map(([l,v,key])=>`<div class="tile${key?' key':''}"><small>${l}</small><div class="big">${v}</div></div>`).join('');
   $('goal').innerHTML=a.n>=5?`Próg z planu, typowy odczyt do 3 s: <b class="${a.med<=3000?'ok':'bad'}">${a.med<=3000?'spełniony':'za wolno'}</b>. Czas do odczytu liczy się od chwili, gdy poprzedni kod zniknął z ramki, więc obejmuje sięgnięcie po produkt i szukanie kodu na opakowaniu. Rozpoznanie to sama praca skanera: od pierwszego odczytu kodu do przyjęcia.`:'Po 5 odczytach pojawi się porównanie z progiem z planu.';
-  $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):x.unk?'nie dodano':'brak'}${x.rec!=null&&x.ok?'<small>rozp. '+fms(x.rec)+'</small>':''}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
+  $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.code||x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):x.unk?'nie dodano':'brak'}${x.rec!=null&&x.ok?'<small>rozp. '+fms(x.rec)+'</small>':''}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
 }
 function report(){
   const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`,`Drugi kod blokuje odczyt: ${S.zone==='frame'?'tylko w ramce':'na całym ekranie'}`,`Wersja strony: ${VER}`];
@@ -496,12 +504,12 @@ function report(){
     if(a.rn)L.push(`Rozpoznanie (od pierwszego odczytu kodu do przyjęcia): mediana ${fms(a.rmed)}, 90% do ${fms(a.rp90)}`);
     if(f.n)L.push(`Zdjęcie: ${f.ok}/${f.n} odczytów, mediana całości ${fms(f.med)}, sam odczyt ${fms(med(rows.filter(x=>x.mode==='photo').map(x=>x.dec)))}`);
     for(const m of['aim','series']){const s=stats(rows,m);if(s.n)L.push(`${MODES[m]} (starsza wersja): ${s.ok}/${s.n}, mediana ${fms(s.med)}`)}
-    if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s`);
+    if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s${p.cap?`; telefon nie nadążał, analiza zmniejszona do ${p.cap} px`:''}`);
     if(p&&(p.multi||p.rej?.length))L.push(`Odrzucone: ${p.multi||0} klatek z więcej niż jednym kodem; niepotwierdzone odczyty (${p.rej?.length||0}): ${(p.rej||[]).join(', ')||'—'}`);
     const unk=rows.filter(x=>x.unk);if(a.n||unk.length)L.push(`Nieznane kody, nie dodano: ${unk.length}${unk.length?' ('+unk.map(x=>x.text).join(', ')+')':''}`);
   }
   L.push('','Lista:');
-  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):x.unk?'NIE DODANO':x.multi?'BRAK (kilka kodów)':'BRAK'}${x.rec!=null?' (rozpoznanie '+fms(x.rec)+')':''} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''}${x.unk?' [nieznany kod]':x.ok&&x.text&&!known(x.text)?' [spoza listy]':''}${x.ok&&prod(x.text)&&!EAN_SHEET.includes(x.text)&&!QRS.includes(x.text)?' ['+prod(x.text)+']':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]${x.ver!==VER?' [wcześniejsza wersja]':''}`));
+  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):x.unk?'NIE DODANO':x.multi?'BRAK (kilka kodów)':'BRAK'}${x.rec!=null?' (rozpoznanie '+fms(x.rec)+')':''} ${x.format||''} ${x.code||x.text||''}${x.q>1?' ('+x.q+'. szt.)':''}${x.unk?' [nieznany kod]':x.ok&&x.text&&!known(x.text)?' [spoza listy]':''}${x.ok&&prod(x.text)&&!EAN_SHEET.includes(x.text)&&!QRS.includes(x.text)?' ['+prod(x.text)+']':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]${x.ver!==VER?' [wcześniejsza wersja]':''}`));
   return L.join('\n');
 }
 
@@ -569,7 +577,7 @@ for(const id of['libWasm','libJs'])$(id).addEventListener('load',()=>$(id).datas
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeScanner()});
 addEventListener('claude:export',e=>e.detail.setRows('#list',S.rows.map((x,i)=>({'#':i+1,'Tryb':MODES[x.mode]||x.mode,'Produkt':prod(x.text)||'','Kod':x.text||'','Czas':x.ok?fms(x.ms):'brak','Silnik':NAMES[x.eng]||x.eng,'Rozdzielczość':resL(x.res),'Godzina':x.at}))));
 
-const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});if(S.v!==2){S.res='1920';S.cam='';S.v=2;save()}if(S.ver!==VER){S.perf={};S.ver=VER;save()}render();initEngines()};
+const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});if(S.v!==3){if(S.v!==2)S.cam='';S.res='auto';S.v=3;save()}if(S.ver!==VER){S.perf={};S.ver=VER;save()}render();initEngines()};
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
 }
