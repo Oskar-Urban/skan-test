@@ -197,7 +197,7 @@ const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
    - klatka z więcej niż jednym kodem blokuje odczyt (stan „dwa kody”);
    - po odczycie skaner czeka co najmniej COOLDOWN ms i aż odczytany kod zniknie z ramki:
      na ABSENT_SAME ms, gdy ma się znowu policzyć ten sam kod, albo na ABSENT_OTHER ms, gdy w ramce jest już inny kod. */
-const VER='2026-12-18e',NEED_UNK=6;
+const VER='2026-12-18f',NEED_UNK=6;
 const COOLDOWN=800,ABSENT_SAME=1200,ABSENT_OTHER=400,WIN=8,NEED=3;
 const QRS=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
 const known=t=>!!CAT[t]||QRS.includes(t);
@@ -391,7 +391,7 @@ async function loop(){
     /* najpierw cały ekran, potem ramka: zapamiętany kod i format pochodzą z ramki, gdy kod jest w niej */
     for(const x of rf.concat(rc)){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format;rawOf[k]=codeOf(x);if(!(k in first))first[k]=t}
     const entry=classify(rc,rf,g);
-    if(entry==='MULTI')p.multi=(p.multi||0)+1;
+    if(entry==='MULTI'){p.multi=(p.multi||0)+1;const mp=p.mp||(p.mp={});if(multiWhy&&(mp[multiWhy]||Object.keys(mp).length<30))mp[multiWhy]=(mp[multiWhy]||0)+1}
     hist.push(entry);if(hist.length>WIN)hist.shift();
     if(lock){
       if(texts.includes(lock.text)){lock.seen=t;base=t}
@@ -428,37 +428,51 @@ function groups(res){
   return[...m.values()];
 }
 /* rc: kody z ramki (pełna rozdzielczość), rf: kody z całego ekranu (zmniejszone).
-   Odczyty łączymy po położeniu: ten sam kod z ramki i z całego ekranu to jeden fizyczny kod, nawet gdy jeden odczyt jest przekłamany.
-   Dzięki temu przekłamany odczyt z mniejszego obrazu nie udaje drugiego produktu. Głos na produkt daje odczyt z ramki;
-   odczyt z całego ekranu tylko wtedy, gdy ramka nic nie dała, a kod jest w katalogu. */
+   Odczyty grupujemy po położeniu w fizyczne kody: ten sam kod odczytany w ramce i na całym ekranu, albo dwa razy w jednym
+   przebiegu z różnym wynikiem, to jeden kod. Przekłamany odczyt nie udaje więc drugiego produktu. Numer kodu: najpierw z katalogu
+   (z ramki, potem z całego ekranu), potem z ramki. Odczyt tylko z całego ekranu daje głos wyłącznie kodom z katalogu. */
+let multiWhy='';
 function classify(rc,rf,g){
+  multiWhy='';
   if(!rc.length&&!rf.length)return null;
   const W=g.crop.width,H=g.crop.height,m=.02*W,fr=g.fr;
   const clear=x=>!x.pts.length||x.pts.every(q=>q.x>=m&&q.x<=W-m&&q.y>=m&&q.y<=H-m);
   const toC=fr?q=>({x:(q.x-fr.x)*W/fr.w,y:(q.y-fr.y)*H/fr.h}):q=>q;
   const box=(x,f)=>{if(!x.pts||!x.pts.length)return null;const P=x.pts.map(f),X=P.map(q=>q.x),Y=P.map(q=>q.y);return{x0:Math.min(...X),x1:Math.max(...X),y0:Math.min(...Y),y1:Math.max(...Y)}};
-  const ctr=b=>({x:(b.x0+b.x1)/2,y:(b.y0+b.y1)/2});
-  const near=(a,b)=>{if(!a||!b)return false;const s=.25*Math.max(a.x1-a.x0,a.y1-a.y0,b.x1-b.x0,b.y1-b.y0)+.03*W;return a.x0-s<=b.x1&&b.x0-s<=a.x1&&a.y0-s<=b.y1&&b.y0-s<=a.y1};
-  const ph=rc.map(c=>({c,cb:box(c,q=>q),f:null}));
-  for(const f of rf){
-    const fb=box(f,toC);let best=null,bd=1e9;
-    for(const p of ph)if(!p.f&&near(p.cb,fb)){const a=ctr(p.cb),b=ctr(fb),d=Math.hypot(a.x-b.x,a.y-b.y);if(d<bd){bd=d;best=p}}
-    if(best)best.f=f;else ph.push({c:null,cb:null,f});
-  }
-  const prods=new Set(),inP=[],inN=[];
-  for(const p of ph){
-    const x=p.c||p.f,k=keyOf(x),pr=!!(p.c&&prodNum(p.c.text,p.c.format))||!!(p.f&&prodNum(p.f.text,p.f.format));
-    if(pr)prods.add(k);
+  const is2D=x=>/QR|DataMatrix/.test(fmtF(x.format));
+  const it=rc.map(x=>({x,s:'c',b:box(x,q=>q)})).concat(rf.map(x=>({x,s:'f',b:box(x,toC)})));
+  const same=(a,b)=>{
+    if(!a.b||!b.b||is2D(a.x)!==is2D(b.x))return false;
+    const A=a.b,B=b.b,wa=A.x1-A.x0,wb=B.x1-B.x0;
+    const ox=Math.min(A.x1,B.x1)-Math.max(A.x0,B.x0),gy=Math.max(A.y0,B.y0)-Math.min(A.y1,B.y1);
+    /* różne kody nigdy na siebie nie zachodzą; kod 2D: prostokąty się pokrywają */
+    if(is2D(a.x))return ox>-.02*W&&gy<.02*W;
+    /* kod kreskowy: odczyty z różnych linii mają różną wysokość. Przekłamanie EAN zmienia zwykle lewą połowę,
+       prawa (6 ostatnich cyfr) zostaje; różne kody prawie nigdy nie mają tej samej prawej połowy */
+    const r6=String(a.x.text).slice(-6)===String(b.x.text).slice(-6);
+    return ox>=.6*Math.min(wa,wb)&&gy<=(r6?.6:.15)*Math.max(wa,wb);
+  };
+  const par=it.map((_,i)=>i),fd=i=>par[i]===i?i:(par[i]=fd(par[i]));
+  for(let i=0;i<it.length;i++)for(let j=i+1;j<it.length;j++)if(same(it[i],it[j]))par[fd(i)]=fd(j);
+  const cl=new Map();it.forEach((e,i)=>{const r=fd(i);if(!cl.has(r))cl.set(r,[]);cl.get(r).push(e)});
+  const prods=[],inP=[],inN=[];
+  for(const g2 of cl.values()){
+    const C=g2.filter(e=>e.s==='c').map(e=>e.x),F=g2.filter(e=>e.s==='f').map(e=>e.x);
+    const kc=[...new Set(C.map(keyOf))],kf=[...new Set(F.map(keyOf))];
+    const k=kc.find(known)||kf.find(known)||(kc.length===1?kc[0]:!kc.length&&kf.length===1?kf[0]:null);
+    const pr=g2.some(e=>prodNum(e.x.text,e.x.format));
+    if(pr)prods.push(k||'?'+(kc[0]||kf[0]));
+    const fIn=F.length&&fr?F.every(x=>inFrame(x.pts,fr)):null;
     /* kod 2D odczytany w ramce jest w niej cały; kod kreskowy przy krawędzi ramki przyjmujemy tylko, gdy cały ekran pokazuje go w ramce z tym samym numerem */
-    const fIn=p.f&&fr?inFrame(p.f.pts,fr):null;
-    const cut=p.c?(/QR|DataMatrix/.test(fmtF(p.c.format))?false:fIn===false?true:clear(p.c)?false:!(fIn&&keyOf(p.f)===k)):!fIn;
+    const cut=C.some(is2D)?false:fIn===false?true:C.length?(C.some(clear)?false:!(fIn&&kf.includes(k))):!fIn;
     if(cut)continue;
-    const vote=p.c?k:known(k)?k:null;
+    const vote=!k?null:C.length?k:known(k)?k:null;
     (pr?inP:inN).push(vote);
   }
-  if(prods.size>1)return'MULTI';
-  const ins=inP.length?inP:inN,ks=new Set(ins);
-  if(ks.size>1)return'MULTI';
+  const ps=[...new Set(prods)];
+  if(ps.length>1){multiWhy=ps.sort().join(' + ');return'MULTI'}
+  const ins=inP.length?inP:inN,ks=[...new Set(ins)];
+  if(ks.length>1){multiWhy=ks.map(String).sort().join(' + ')+' (w ramce)';return'MULTI'}
   if(ins.length)return ins[0];
   return'OUT';
 }
@@ -565,6 +579,7 @@ function report(){
     for(const m of['aim','series']){const s=stats(rows,m);if(s.n)L.push(`${MODES[m]} (starsza wersja): ${s.ok}/${s.n}, mediana ${fms(s.med)}`)}
     if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s${p.cap?`; telefon nie nadążał, analiza zmniejszona do ${p.cap} px`:''}`);
     if(p&&(p.multi||p.rej?.length))L.push(`Odrzucone: ${p.multi||0} klatek z więcej niż jednym kodem; niepotwierdzone odczyty (${p.rej?.length||0}): ${(p.rej||[]).join(', ')||'—'}`);
+    if(p&&p.mp){const t=Object.entries(p.mp).sort((a,b)=>b[1]-a[1]).slice(0,6);if(t.length)L.push(`Kody widoczne razem przy blokadzie: ${t.map(([k,n])=>`${k} (${n} kl.)`).join('; ')}`)}
     const unk=rows.filter(x=>x.unk);if(a.n||unk.length)L.push(`Nieznane kody, nie dodano: ${unk.length}${unk.length?' ('+unk.map(x=>x.text).join(', ')+')':''}`);
   }
   L.push('','Lista:');
