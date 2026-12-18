@@ -92,7 +92,7 @@ th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-a
 th{font-size:13px;color:var(--mute);font-weight:500}
 td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 td.c{overflow-wrap:anywhere}
-td.c small{display:block;color:var(--mute)}
+td.c small,td.n small{display:block;color:var(--mute)}
 #rep{width:100%;min-height:160px;margin-top:10px;font:13px/1.4 ui-monospace,monospace;display:none;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
 </style>
 <section class="panel" aria-label="Wyniki">
@@ -127,7 +127,8 @@ td.c small{display:block;color:var(--mute)}
     <li>Wpisz model telefonu i naciśnij „Otwórz skaner”. Zezwól na dostęp do aparatu.</li>
     <li>Umieść kod w ramce. Odczyt jest automatyczny: usłyszysz sygnał, ramka zrobi się zielona, a na dole pojawi się produkt.</li>
     <li>Po odczycie skaner czeka, aż kod zniknie z ramki, i dopiero wtedy przyjmuje następny. Kolejną sztukę tego samego produktu dodasz, odsuwając kod na ponad sekundę i kierując na niego ponownie. Gdy na ekranie widać więcej niż jeden kod produktu albo w ramce są dwa kody, skaner nie odczyta żadnego. Kod QR obok kodu kreskowego na tym samym opakowaniu nie przeszkadza. Kod musi się zmieścić w ramce w całości. Arkusz testowy najlepiej pociąć wzdłuż linii przerywanych.</li>
-    <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
+    <li>Skaner przyjmuje tylko kody z katalogu testowego, tak jak sklep. Inny kod pokaże jako „Nieznany kod, nie dodano” i zapisze w raporcie.</li>
+    <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Przed nowym testem naciśnij „Wyczyść”, żeby wyniki się nie mieszały. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
   </ol>
 </div></section>
 
@@ -183,6 +184,7 @@ const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
    - klatka z więcej niż jednym kodem blokuje odczyt (stan „dwa kody”);
    - po odczycie skaner czeka co najmniej COOLDOWN ms i aż odczytany kod zniknie z ramki:
      na ABSENT_SAME ms, gdy ma się znowu policzyć ten sam kod, albo na ABSENT_OTHER ms, gdy w ramce jest już inny kod. */
+const VER='2026-12-18c',NEED_UNK=6;
 const COOLDOWN=800,ABSENT_SAME=1200,ABSENT_OTHER=400,WIN=8,NEED=3;
 const QRS=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
 const known=t=>!!CAT[t]||QRS.includes(t);
@@ -192,7 +194,7 @@ const CAT={/* produkty z Twoich zdjęć (18.12.2026) */'5900259143914':['Produkt
  /* arkusz testowy */'5901234123457':['Mleko 2% 1 l','3,49 zł'],'5900690100019':['Chleb pszenny 500 g','4,99 zł'],'5902450000713':['Masło 82% 200 g','7,99 zł'],'5900011111113':['Woda niegazowana 1,5 l','2,29 zł'],'5905123001239':['Jogurt naturalny 400 g','3,79 zł'],'5907771000558':['Jajka 10 szt.','11,99 zł']};
 const S={rows:[],perf:{},engine:'auto',res:'1920',cam:'',model:'',zone:'screen',v:2};
 const E={native:null,wasm:null,js:null};
-let qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
+let first={},qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 const cv2=document.createElement('canvas'),cx2=cv2.getContext('2d',{willReadFrequently:true});
 let fno=0;
@@ -290,7 +292,7 @@ async function openScanner(){
   $('torch').hidden=!caps.torch;torchOn=false;
   $('zoom').hidden=!(caps.zoom&&caps.zoom.max>=2);zoomed=false;$('zoom').textContent='2×';
   $('blocked').style.display='none';
-  count=0;qty={};lock=null;hist=[];seenAt={};fmtOf={};accepted=new Set();acceptT=0;state='';setState('ready');openT=base=now();frames=0;
+  count=0;qty={};lock=null;hist=[];seenAt={};first={};fmtOf={};accepted=new Set();acceptT=0;state='';setState('ready');openT=base=now();frames=0;
   $('tName').textContent='Szukam kodu…';$('tMeta').textContent='Zeskanowane: 0';
   listCams();render();startLoop();
 }
@@ -342,15 +344,16 @@ async function loop(){
     p.frames++;p.dec.push(Math.round(t-t0));if(p.dec.length>400)p.dec.shift();frames++;
     if(!running)return;
     const texts=[...new Set(res.map(keyOf))];
-    for(const x of res){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format}
+    for(const k in first)if(t-seenAt[k]>1500)delete first[k];
+    for(const x of res){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format;if(!(k in first))first[k]=t}
     const entry=classify(rc,rf,g);
     if(entry==='MULTI')p.multi=(p.multi||0)+1;
     hist.push(entry);if(hist.length>WIN)hist.shift();
     if(lock){
       if(texts.includes(lock.text)){lock.seen=t;base=t}
       const away=t-lock.seen;
-      if(t-acceptT>=COOLDOWN&&(away>=ABSENT_SAME||(away>=ABSENT_OTHER&&entry&&entry!=='MULTI'&&entry!==lock.text))){lock=null;hist=[entry]}
-      else setState('lock');
+      if(t-acceptT>=COOLDOWN&&(away>=ABSENT_SAME||(away>=ABSENT_OTHER&&entry&&entry!=='MULTI'&&entry!==lock.text))){delete first[lock.text];lock=null;hist=[entry]}
+      else setState(lock.unk?'lockU':'lock');
     }
     if(!lock){const v=verdict();if(v&&v.amb)setState('amb');else if(v&&v.out)setState('out');else if(v)onRead(v.text,fmtOf[v.text],t);else setState('ready')}
     if(t-dbgT>500){dbgT=t;const rate=p.ms+t-runT>0?p.frames/((p.ms+t-runT)/1000):0;$('tDbg').textContent=`${NAMES[eng()]||''} · klatka ${fms(med(p.dec.slice(-60)))} · ${rate.toFixed(1).replace('.',',')} kl./s · ${$('vid').videoWidth}×${$('vid').videoHeight} · kodów w kadrze: ${texts.length}`}
@@ -412,24 +415,34 @@ function verdict(){
   const ks=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   if(!ks.length||cnt[ks[0]]<NEED)return null;
   if(ks.slice(1).some(k=>cnt[k]>=2))return{amb:true};
+  /* kod spoza katalogu sklepu: zwykle błędny odczyt, więc wymaga 6 z 8 klatek i żadnego innego kodu */
+  if(!known(ks[0])&&(cnt[ks[0]]<NEED_UNK||ks.length>1))return null;
   return{text:ks[0]};
 }
 function setState(st){
   if(st===state)return;state=st;
-  const f=$('frame');f.classList.toggle('amb',st==='amb');f.classList.toggle('lock',st==='lock');
-  $('hint').textContent=st==='amb'?(S.zone==='frame'?'W ramce jest więcej niż jeden kod. Pokaż tylko jeden.':'Widać więcej niż jeden kod produktu. Pokaż tylko jeden.'):st==='out'?'Umieść cały kod w ramce':st==='lock'?'Dodano. Odsuń kod z ramki.':'Umieść kod w ramce';
+  const f=$('frame');f.classList.toggle('amb',st==='amb');f.classList.toggle('lock',st==='lock'||st==='lockU');
+  $('hint').textContent=st==='amb'?(S.zone==='frame'?'W ramce jest więcej niż jeden kod. Pokaż tylko jeden.':'Widać więcej niż jeden kod produktu. Pokaż tylko jeden.'):st==='out'?'Umieść cały kod w ramce':st==='lock'?'Dodano. Odsuń kod z ramki.':st==='lockU'?'Nie dodano. Odsuń kod z ramki.':'Umieść kod w ramce';
 }
 function onRead(text,fmt,t){
-  const ms=t-base,format=fmtF(fmt),name=prod(text);
+  const ms=t-base,rec=t-(first[text]??t),format=fmtF(fmt),name=prod(text);delete first[text];
+  if(!known(text)){
+    lock={text,seen:t,unk:true};acceptT=t;base=t;hist=[];accepted.add(text);setState('lockU');
+    add({mode:'live',ok:false,unk:true,ms,rec,text,format,frames});frames=0;
+    buzz();
+    $('tName').textContent='Nieznany kod, nie dodano';$('tName').className='big';
+    $('tMeta').textContent=`${format} ${text} · tego kodu nie ma w katalogu testowym · zeskanowane: ${count}`;
+    return;
+  }
   lock={text,seen:t};acceptT=t;base=t;hist=[];accepted.add(text);count++;setState('lock');const q=qty[text]=(qty[text]||0)+1;
-  add({mode:'live',ok:true,ms,text,format,frames,q});frames=0;
+  add({mode:'live',ok:true,ms,rec,text,format,frames,q});frames=0;
   const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
   beep();buzz();
   $('tName').textContent=(name||(format==='QR'?'Kod QR':'Nieznany produkt'))+(q>1?` · ${q}. sztuka`:'');$('tName').className='big ok';
-  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${text} · odczyt w ${fms(ms)} · zeskanowane: ${count}`;
+  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${text} · od poprzedniego ${fms(ms)} · rozpoznanie ${fms(rec)} · zeskanowane: ${count}`;
   $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${text}`;
 }
-function add(o){const v=$('vid');S.rows.push({...o,eng:eng(),res:S.res,v:v.videoWidth?`${v.videoWidth}×${v.videoHeight}`:'',at:stamp()});save();render()}
+function add(o){const v=$('vid');S.rows.push({...o,ver:VER,eng:eng(),res:S.res,v:v.videoWidth?`${v.videoWidth}×${v.videoHeight}`:'',at:stamp()});save();render()}
 
 /* ---------- tryb zdjęcia ---------- */
 async function onShot(f){
@@ -450,43 +463,45 @@ async function onShot(f){
 
 /* ---------- widok wyników ---------- */
 function stats(rows,mode){
-  const r=rows.filter(x=>x.mode===mode),ok=r.filter(x=>x.ok),t=ok.map(x=>x.ms);
-  return{n:r.length,ok:ok.length,med:med(t),p90:pct(t,.9)};
+  const r=rows.filter(x=>x.mode===mode&&!x.unk),ok=r.filter(x=>x.ok),t=ok.map(x=>x.ms),c=ok.filter(x=>x.rec!=null).map(x=>x.rec);
+  return{n:r.length,ok:ok.length,med:med(t),p90:pct(t,.9),rmed:med(c),rp90:pct(c,.9),rn:c.length};
 }
 function render(){
   const k=eng();
   $('sEng').textContent=k?NAMES[k]:'ładowanie…';
   $('sCam').textContent=stream?`${$('vid').videoWidth}×${$('vid').videoHeight}${camLabel?' · '+camLabel:''}`:'wyłączony';
   $('res').value=S.res;$('zone').value=S.zone||'screen';if(document.activeElement!==$('model'))$('model').value=S.model||'';
-  const rows=S.rows.filter(x=>x.eng===k&&x.res===S.res),a=stats(rows,'live'),f=stats(rows,'photo'),p=S.perf[key()];
+  const rows=S.rows.filter(x=>x.eng===k&&x.res===S.res&&x.ver===VER),a=stats(rows,'live'),f=stats(rows,'photo'),p=S.perf[key()];
   $('cur').textContent=`Kafelki dotyczą bieżących ustawień: ${k?NAMES[k]:'—'}, ${resL(S.res)}.`;
   const rate=p&&p.ms>0?p.frames/(p.ms/1000):null;
   const T=[
     ['Czas do odczytu: mediana',fms(a.med),1],['9 na 10 odczytów do',fms(a.p90)],
-    ['Odczytane kody',a.n||'—'],['Produktów na minutę',a.med?Math.round(60000/a.med):'—',1],
+    ['Rozpoznanie: mediana',fms(a.rmed),1],['Odczytane kody',a.n||'—'],
     ['Analiza jednej klatki',fms(p?med(p.dec):null)],['Klatek na sekundę',rate?rate.toFixed(1).replace('.',','):'—']
   ];
   if(f.n)T.push(['Zdjęcie: mediana całości',fms(f.med)],['Odczytane ze zdjęć',`${f.ok} / ${f.n}`]);
   $('tiles').innerHTML=T.map(([l,v,key])=>`<div class="tile${key?' key':''}"><small>${l}</small><div class="big">${v}</div></div>`).join('');
-  $('goal').innerHTML=a.n>=5?`Próg z planu, typowy odczyt do 3 s: <b class="${a.med<=3000?'ok':'bad'}">${a.med<=3000?'spełniony':'za wolno'}</b>. Czas liczy się od chwili, gdy poprzedni kod zniknął z ramki (albo od otwarcia skanera).`:'Po 5 odczytach pojawi się porównanie z progiem z planu.';
-  $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):'brak'}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
+  $('goal').innerHTML=a.n>=5?`Próg z planu, typowy odczyt do 3 s: <b class="${a.med<=3000?'ok':'bad'}">${a.med<=3000?'spełniony':'za wolno'}</b>. Czas do odczytu liczy się od chwili, gdy poprzedni kod zniknął z ramki, więc obejmuje sięgnięcie po produkt i szukanie kodu na opakowaniu. Rozpoznanie to sama praca skanera: od pierwszego odczytu kodu do przyjęcia.`:'Po 5 odczytach pojawi się porównanie z progiem z planu.';
+  $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):x.unk?'nie dodano':'brak'}${x.rec!=null&&x.ok?'<small>rozp. '+fms(x.rec)+'</small>':''}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
 }
 function report(){
-  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`,`Drugi kod blokuje odczyt: ${S.zone==='frame'?'tylko w ramce':'na całym ekranie'}`];
+  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`,`Drugi kod blokuje odczyt: ${S.zone==='frame'?'tylko w ramce':'na całym ekranie'}`,`Wersja strony: ${VER}`];
+  const old=S.rows.filter(x=>x.ver!==VER).length;if(old)L.push(`Odczyty z wcześniejszych wersji strony: ${old} (są na liście, pominięte w statystykach)`);
   const groups=[...new Set(S.rows.map(x=>`${x.eng}|${x.res}`).concat(Object.keys(S.perf)))];
   for(const g of groups){
-    const [e,r]=g.split('|'),rows=S.rows.filter(x=>x.eng===e&&x.res===r),p=S.perf[g];
+    const [e,r]=g.split('|'),rows=S.rows.filter(x=>x.eng===e&&x.res===r&&x.ver===VER),p=S.perf[g];if(!rows.length&&!(p&&p.frames))continue;
     L.push('',`== ${NAMES[e]||e}, ${resL(r)} ==`);
     const a=stats(rows,'live'),f=stats(rows,'photo');
-    if(a.n)L.push(`Skaner: ${a.n} odczytów, mediana czasu ${fms(a.med)}, 90% do ${fms(a.p90)}`);
+    if(a.n)L.push(`Skaner: ${a.n} odczytów, od zniknięcia poprzedniego kodu: mediana ${fms(a.med)}, 90% do ${fms(a.p90)}`);
+    if(a.rn)L.push(`Rozpoznanie (od pierwszego odczytu kodu do przyjęcia): mediana ${fms(a.rmed)}, 90% do ${fms(a.rp90)}`);
     if(f.n)L.push(`Zdjęcie: ${f.ok}/${f.n} odczytów, mediana całości ${fms(f.med)}, sam odczyt ${fms(med(rows.filter(x=>x.mode==='photo').map(x=>x.dec)))}`);
     for(const m of['aim','series']){const s=stats(rows,m);if(s.n)L.push(`${MODES[m]} (starsza wersja): ${s.ok}/${s.n}, mediana ${fms(s.med)}`)}
     if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s`);
     if(p&&(p.multi||p.rej?.length))L.push(`Odrzucone: ${p.multi||0} klatek z więcej niż jednym kodem; niepotwierdzone odczyty (${p.rej?.length||0}): ${(p.rej||[]).join(', ')||'—'}`);
-    const unk=rows.filter(x=>x.ok&&x.mode==='live'&&!known(x.text)).length;if(a.n)L.push(`Przyjęte kody spoza listy (arkusz i produkty ze zdjęć): ${unk}`);
+    const unk=rows.filter(x=>x.unk);if(a.n||unk.length)L.push(`Nieznane kody, nie dodano: ${unk.length}${unk.length?' ('+unk.map(x=>x.text).join(', ')+')':''}`);
   }
   L.push('','Lista:');
-  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):x.multi?'BRAK (kilka kodów)':'BRAK'} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''}${x.ok&&x.text&&!known(x.text)?' [spoza listy]':''}${x.ok&&prod(x.text)&&!EAN_SHEET.includes(x.text)&&!QRS.includes(x.text)?' ['+prod(x.text)+']':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
+  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):x.unk?'NIE DODANO':x.multi?'BRAK (kilka kodów)':'BRAK'}${x.rec!=null?' (rozpoznanie '+fms(x.rec)+')':''} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''}${x.unk?' [nieznany kod]':x.ok&&x.text&&!known(x.text)?' [spoza listy]':''}${x.ok&&prod(x.text)&&!EAN_SHEET.includes(x.text)&&!QRS.includes(x.text)?' ['+prod(x.text)+']':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]${x.ver!==VER?' [wcześniejsza wersja]':''}`));
   return L.join('\n');
 }
 
@@ -554,7 +569,7 @@ for(const id of['libWasm','libJs'])$(id).addEventListener('load',()=>$(id).datas
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeScanner()});
 addEventListener('claude:export',e=>e.detail.setRows('#list',S.rows.map((x,i)=>({'#':i+1,'Tryb':MODES[x.mode]||x.mode,'Produkt':prod(x.text)||'','Kod':x.text||'','Czas':x.ok?fms(x.ms):'brak','Silnik':NAMES[x.eng]||x.eng,'Rozdzielczość':resL(x.res),'Godzina':x.at}))));
 
-const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});if(S.v!==2){S.res='1920';S.cam='';S.v=2;save()}render();initEngines()};
+const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});if(S.v!==2){S.res='1920';S.cam='';S.v=2;save()}if(S.ver!==VER){S.perf={};S.ver=VER;save()}render();initEngines()};
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
 }
