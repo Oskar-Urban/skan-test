@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Test skanowania kodów</title>
-<meta name="claude:search" content="Strona do testu skanowania kodów kreskowych EAN i kodów QR aparatem telefonu w przeglądarce. Skaner otwiera się na cały ekran z ramką; kod umieszczony w ramce odczytuje się sam, a strona ogłasza to dźwiękiem, wibracją i nazwą przykładowego produktu. Mierzy czas do odczytu i liczbę analizowanych klatek, ma tryb zdjęcia oraz kody testowe przełączane pojedynczo. Granatowy pasek, białe panele, wyniki w magencie; przypomina skaner scan and go.">
+<meta name="claude:search" content="Strona do testu skanowania kodów kreskowych EAN, kodów QR i DataMatrix aparatem telefonu w przeglądarce. Skaner otwiera się na cały ekran z ramką; kod umieszczony w ramce odczytuje się sam, a strona ogłasza to dźwiękiem, wibracją i nazwą przykładowego produktu. Mierzy czas do odczytu i liczbę analizowanych klatek, ma tryb zdjęcia oraz kody testowe przełączane pojedynczo. Granatowy pasek, białe panele, wyniki w magencie; przypomina skaner scan and go.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
@@ -194,12 +194,14 @@ const S={rows:[],perf:{},engine:'auto',res:'1920',cam:'',model:'',zone:'screen',
 const E={native:null,wasm:null,js:null};
 let qty={},hist=[],acceptT=0,seenAt={},fmtOf={},accepted=new Set(),state='',stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+const cv2=document.createElement('canvas'),cx2=cv2.getContext('2d',{willReadFrequently:true});
+let fno=0;
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const med=a=>{a=a.filter(x=>x!=null);if(!a.length)return null;const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
 const pct=(a,p)=>{if(!a.length)return null;const b=[...a].sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.ceil(p*b.length)-1)]};
 const fms=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(1).replace('.',',')+' s';
-const FMT={EAN13:'EAN-13',EAN8:'EAN-8',UPCA:'UPC-A',UPCE:'UPC-E',CODE128:'Code 128',QRCODE:'QR'};
+const FMT={EAN13:'EAN-13',EAN8:'EAN-8',UPCA:'UPC-A',UPCE:'UPC-E',CODE128:'Code 128',QRCODE:'QR',DATAMATRIX:'DataMatrix'};
 const fmtF=f=>{const k=String(f||'').toUpperCase().replace(/[-_ ]/g,'');return FMT[k]||k};
 const resL=r=>`${r}×${Math.round(r*(+r===640?.75:.5625))}`;
 const prod=t=>CAT[t]?CAT[t][0]:null;
@@ -215,7 +217,7 @@ async function initNative(){
   if(!('BarcodeDetector' in window))return null;
   try{
     const f=await BarcodeDetector.getSupportedFormats();
-    const want=['ean_13','ean_8','qr_code'].filter(x=>f.includes(x));
+    const want=['ean_13','ean_8','qr_code','data_matrix'].filter(x=>f.includes(x));
     if(!want.includes('ean_13'))return null;
     const d=new BarcodeDetector({formats:want});
     return async src=>(await d.detect(src)).map(x=>({text:x.rawValue,format:x.format,pts:x.cornerPoints||[]}));
@@ -225,10 +227,10 @@ async function initWasm(){
   if(!window.ZXingWASM)return null;
   try{
     await Promise.race([ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?WASM_BASE+p:pre+p},fireImmediately:true}),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
-    const still={formats:['EAN13','EAN8','QRCode'],tryHarder:true,maxNumberOfSymbols:4,minLineCount:3};
-    const lives=[{...still,binarizer:'LocalAverage'},{...still,binarizer:'GlobalHistogram'}];let alt=0;
-    return async(src,isStill)=>{
-      const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:lives[alt++&1]);
+    const still={formats:['EAN13','EAN8','QRCode','DataMatrix'],tryHarder:true,maxNumberOfSymbols:4,minLineCount:3};
+    const lives=[{...still,binarizer:'LocalAverage'},{...still,binarizer:'GlobalHistogram'}];
+    return async(src,isStill,bi)=>{
+      const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:lives[bi&1]);
       return r.filter(x=>x.isValid).map(x=>{const P=x.position;return{text:x.text,format:x.format,pts:P?[P.topLeft,P.topRight,P.bottomRight,P.bottomLeft]:[]}});
     };
   }catch(e){console.warn('wasm',e);return null}
@@ -236,7 +238,7 @@ async function initWasm(){
 function initJs(){
   const Z=window.ZXing;if(!Z)return null;
   const F=Z.BarcodeFormat;
-  const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.QR_CODE]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
+  const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.QR_CODE,F.DATA_MATRIX]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
   const live=mk(true),still=mk(true);
   const one=(rd,cv)=>{
     try{const r=rd.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));return{text:r.getText(),format:F[r.getBarcodeFormat()],pts:(r.getResultPoints()||[]).map(q=>({x:q.getX(),y:q.getY()}))}}
@@ -261,7 +263,7 @@ async function initEngines(){
   if(S.engine!=='auto'&&!E[S.engine])S.engine='auto';
   $('eng').value=S.engine;render();
 }
-async function decode(src,isStill){const k=eng();return k?E[k](src,isStill):[]}
+async function decode(src,isStill,bi=0){const k=eng();return k?E[k](src,isStill,bi):[]}
 
 /* ---------- sygnały ---------- */
 const hap=document.createElement('label');hap.innerHTML='<input type="checkbox" switch>';hap.style.display='none';hap.setAttribute('aria-hidden','true');document.body.append(hap);
@@ -317,12 +319,15 @@ function grab(){
   const R=v.getBoundingClientRect(),F=$('frame').getBoundingClientRect();
   const s=Math.max(R.width/vw,R.height/vh),ox=(vw*s-R.width)/2,oy=(vh*s-R.height)/2;
   const fx=(F.left-R.left+ox)/s,fy=(F.top-R.top+oy)/s,fw=F.width/s,fh=F.height/s;
-  /* na całym ekranie: analizujemy to, co widać w podglądzie; tylko w ramce: sam prostokąt ramki */
-  let [x,y,w,h]=S.zone==='frame'?[fx,fy,fw,fh]:[ox/s,oy/s,R.width/s,R.height/s];
-  x=Math.max(0,x);y=Math.max(0,y);w=Math.min(vw-x,w);h=Math.min(vh-y,h);
-  const k=Math.min(1,1280/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);
-  cx.drawImage(v,x,y,w,h,0,0,cv.width,cv.height);
-  return{c:cv,fr:{x:(fx-x)*k,y:(fy-y)*k,w:fw*k,h:fh*k}};
+  /* 1) ramka w pełnej rozdzielczości: z niej przyjmujemy odczyt;
+     2) cały widoczny obraz, zmniejszony: tylko do wykrycia drugiego kodu i kodu przeciętego krawędzią ramki */
+  const k=Math.min(1,1600/Math.max(fw,fh));cv.width=Math.round(fw*k);cv.height=Math.round(fh*k);
+  cx.drawImage(v,fx,fy,fw,fh,0,0,cv.width,cv.height);
+  if(S.zone==='frame')return{crop:cv,full:null,fr:null};
+  let x=Math.max(0,ox/s),y=Math.max(0,oy/s),w=Math.min(vw-x,R.width/s),h=Math.min(vh-y,R.height/s);
+  const k2=Math.min(1,960/Math.max(w,h));cv2.width=Math.round(w*k2);cv2.height=Math.round(h*k2);
+  cx2.drawImage(v,x,y,w,h,0,0,cv2.width,cv2.height);
+  return{crop:cv,full:cv2,fr:{x:(fx-x)*k2,y:(fy-y)*k2,w:fw*k2,h:fh*k2}};
 }
 const perf=()=>S.perf[key()]||(S.perf[key()]={frames:0,ms:0,dec:[]});
 const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
@@ -333,12 +338,12 @@ async function loop(){
   if(!running)return;
   const g=grab();
   if(g){
-    const t0=now(),res=await decode(g.c,false),t=now(),p=perf();
+    const bi=fno++&1,t0=now(),rc=await decode(g.crop,false,bi),rf=g.full?await decode(g.full,false,bi):[],res=rc.concat(rf),t=now(),p=perf();
     p.frames++;p.dec.push(Math.round(t-t0));if(p.dec.length>400)p.dec.shift();frames++;
     if(!running)return;
-    const texts=[...new Set(res.map(x=>x.text))];
-    for(const x of res){seenAt[x.text]=t;fmtOf[x.text]=x.format}
-    const entry=classify(res,g.fr);
+    const texts=[...new Set(res.map(keyOf))];
+    for(const x of res){const k=keyOf(x);seenAt[k]=t;fmtOf[k]=x.format}
+    const entry=classify(rc,rf,g);
     if(entry==='MULTI')p.multi=(p.multi||0)+1;
     hist.push(entry);if(hist.length>WIN)hist.shift();
     if(lock){
@@ -354,18 +359,44 @@ async function loop(){
 }
 /* Kod produktu to EAN/UPC. Blokada: dwa różne kody produktów w kadrze albo dwa dowolne kody w ramce.
    Kod QR obok kodu kreskowego na tym samym opakowaniu nie blokuje odczytu. */
-const isProd=f=>/^(EAN|UPC)/.test(fmtF(f));
-function classify(res,fr){
-  const u=[...new Map(res.map(x=>[x.text,x])).values()];
-  if(!u.length)return null;
-  const prods=u.filter(x=>isProd(x.format)),inside=u.filter(x=>inFrame(x.pts,fr));
-  if(prods.length>1||inside.length>1)return'MULTI';
-  return inside.length?inside[0].text:'OUT';
+/* Numer produktu z kodu: EAN/UPC wprost; z DataMatrix i QR, gdy niosą GTIN (GS1: (01)…, link GS1 Digital Link /01/…)
+   albo zaczynają się od 13 cyfr z poprawną cyfrą kontrolną (etykiety sklepowe, np. 2230112968693PL#…).
+   Dwa kody z tym samym numerem (EAN i DataMatrix na jednej etykiecie) to jeden produkt. */
+const eanOk=d=>{const a=[...d].map(Number),c=a.pop();return(10-a.reduce((s,x,i)=>s+x*(i%2?3:1),0)%10)%10===c};
+function prodNum(text,format){
+  const f=fmtF(format),t=String(text||'');
+  if(/^(EAN|UPC)/.test(f))return t.length===12?'0'+t:t;
+  if(f==='DataMatrix'||f==='QR'){
+    const g=t.match(/^\(01\)(\d{14})/)||t.replace(/^\]d2|\x1d/g,'').match(/^01(\d{14})/)||t.match(/\/01\/(\d{14})(?!\d)/);
+    if(g&&eanOk(g[1]))return g[1][0]==='0'?g[1].slice(1):g[1];
+    const m=t.match(/^(\d{13})(?!\d)/);if(m&&eanOk(m[1]))return m[1];
+  }
+  return null;
+}
+const keyOf=x=>prodNum(x.text,x.format)||x.text;
+function groups(res){
+  const m=new Map();
+  for(const x of res){const k=keyOf(x);if(!m.has(k))m.set(k,{k,prod:!!prodNum(x.text,x.format),format:x.format,xs:[]});m.get(k).xs.push(x)}
+  return[...m.values()];
+}
+/* rc: kody z ramki (pełna rozdzielczość), rf: kody z całego ekranu (zmniejszone) */
+function classify(rc,rf,g){
+  if(!rc.length&&!rf.length)return null;
+  if(groups(rc.concat(rf)).filter(e=>e.prod).length>1)return'MULTI';
+  const W=g.crop.width,H=g.crop.height,m=.02*W,id=x=>fmtF(x.format)+'|'+x.text;
+  /* kod z ramki dotykający jej krawędzi jest prawdopodobnie przecięty */
+  const clear=x=>!x.pts.length||x.pts.every(q=>q.x>=m&&q.x<=W-m&&q.y>=m&&q.y<=H-m);
+  const fullIn=new Map();for(const x of rf)fullIn.set(id(x),(fullIn.get(id(x))??true)&&inFrame(x.pts,g.fr));
+  const inside=new Set();
+  for(const x of rc)if(clear(x)&&fullIn.get(id(x))!==false)inside.add(keyOf(x));
+  for(const x of rf)if(fullIn.get(id(x)))inside.add(keyOf(x));
+  if(inside.size>1)return'MULTI';
+  return inside.size?[...inside][0]:'OUT';
 }
 function classifyStill(res){
-  const u=[...new Map(res.map(x=>[x.text,x])).values()],prods=u.filter(x=>isProd(x.format));
+  const u=groups(res),prods=u.filter(e=>e.prod);
   if(prods.length>1||(!prods.length&&u.length>1))return{multi:true};
-  return{r:prods[0]||u[0]||null};
+  const e=prods[0]||u[0];return{r:e?{text:e.k,format:e.format}:null};
 }
 /* czy kod (jego narożniki) mieści się w ramce, z małym zapasem */
 function inFrame(pts,fr){
