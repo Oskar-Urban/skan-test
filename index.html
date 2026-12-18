@@ -74,7 +74,7 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
       <label>Rozdzielczość<select id="res"><option value="640">640 × 480</option><option value="1280">1280 × 720</option><option value="1920">1920 × 1080</option></select></label>
       <label>Aparat<select id="cam"><option value="">tylny (domyślny)</option></select></label>
     </div>
-    <p style="font-size:14px;color:var(--mute);margin:10px 0 0">Na iPhonie Pro, gdy obraz z bliska jest nieostry, wybierz aparat „Back Dual Wide” lub „Back Triple” albo odsuń telefon i użyj przybliżenia 2× w skanerze.</p>
+    <p style="font-size:14px;color:var(--mute);margin:10px 0 0">Zacznij od aparatu domyślnego. Gdy obraz z bliska jest nieostry, odsuń telefon na ok. 20 cm albo porównaj inne aparaty z tej listy.</p>
   </details>
 </section>
 
@@ -125,7 +125,7 @@ td.c small{display:block;color:var(--mute)}
   <ol>
     <li>Wpisz model telefonu i naciśnij „Otwórz skaner”. Zezwól na dostęp do aparatu.</li>
     <li>Umieść kod w ramce. Odczyt jest automatyczny: usłyszysz sygnał, ramka zrobi się zielona, a na dole pojawi się produkt.</li>
-    <li>Przechodź do kolejnych kodów (na produktach albo w kodach testowych niżej). Ten sam kod liczy się ponownie dopiero, gdy na chwilę zniknie z ramki.</li>
+    <li>Przechodź do kolejnych kodów: na produktach, na wydruku albo w kodach testowych niżej. Żeby dodać kolejną sztukę tego samego produktu, odsuń kod z ramki na ponad sekundę i skieruj na niego ponownie.</li>
     <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
   </ol>
 </div></section>
@@ -174,12 +174,12 @@ const $=id=>document.getElementById(id);
 const WASM_BASE='https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/';
 const NAMES={native:'Wbudowany (BarcodeDetector)',wasm:'ZXing WASM 3.1.8',js:'ZXing JS 0.23.0'};
 const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
-const UNLOCK=1200;
+const UNLOCK=1200; /* kod musi zniknąć z ramki na tyle ms, żeby policzył się ponownie (kolejna sztuka) */
 /* przykładowe produkty dla kodów testowych */
 const CAT={'5901234123457':['Mleko 2% 1 l','3,49 zł'],'5900690100019':['Chleb pszenny 500 g','4,99 zł'],'5902450000713':['Masło 82% 200 g','7,99 zł'],'5900011111113':['Woda niegazowana 1,5 l','2,29 zł'],'5905123001239':['Jogurt naturalny 400 g','3,79 zł'],'5907771000558':['Jajka 10 szt.','11,99 zł']};
-const S={rows:[],perf:{},engine:'auto',res:'1280',cam:'',model:''};
+const S={rows:[],perf:{},engine:'auto',res:'1920',cam:'',model:'',v:2};
 const E={native:null,wasm:null,js:null};
-let stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
+let qty={},stream=null,track=null,running=false,openT=0,base=0,lock=null,frames=0,count=0,runT=0,actx=null,torchOn=false,zoomed=false,shotT=0,camLabel='',dbgT=0;
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -212,9 +212,10 @@ async function initWasm(){
   if(!window.ZXingWASM)return null;
   try{
     await Promise.race([ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?WASM_BASE+p:pre+p},fireImmediately:true}),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),10000))]);
-    const live={formats:['EAN13','EAN8','UPCA','UPCE','Code128','QRCode'],tryHarder:false,maxNumberOfSymbols:1},still={...live,tryHarder:true};
+    const still={formats:['EAN13','EAN8','UPCA','UPCE','Code128','QRCode'],tryHarder:true,maxNumberOfSymbols:1};
+    const lives=[{...still,binarizer:'LocalAverage'},{...still,binarizer:'GlobalHistogram'}];let alt=0;
     return async(src,isStill)=>{
-      const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:live);
+      const r=await ZXingWASM.readBarcodes(src.getContext('2d').getImageData(0,0,src.width,src.height),isStill?still:lives[alt++&1]);
       const v=r.find(x=>x.isValid);return v?{text:v.text,format:v.format}:null;
     };
   }catch(e){console.warn('wasm',e);return null}
@@ -223,7 +224,7 @@ function initJs(){
   const Z=window.ZXing;if(!Z)return null;
   const F=Z.BarcodeFormat;
   const mk=hard=>{const h=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.QR_CODE]]]);if(hard)h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return r};
-  const live=mk(false),still=mk(true);
+  const live=mk(true),still=mk(true);
   return async(src,isStill)=>{
     try{const r=(isStill?still:live).decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src))));return{text:r.getText(),format:F[r.getBarcodeFormat()]}}
     catch(e){if(!(e instanceof Z.NotFoundException||e instanceof Z.ChecksumException||e instanceof Z.FormatException))console.warn(e);return null}
@@ -265,7 +266,7 @@ async function openScanner(){
   $('torch').hidden=!caps.torch;torchOn=false;
   $('zoom').hidden=!(caps.zoom&&caps.zoom.max>=2);zoomed=false;$('zoom').textContent='2×';
   $('blocked').style.display='none';
-  count=0;lock=null;openT=base=now();frames=0;
+  count=0;qty={};lock=null;openT=base=now();frames=0;
   $('tName').textContent='Szukam kodu…';$('tMeta').textContent='Zeskanowane: 0';
   listCams();render();startLoop();
 }
@@ -294,7 +295,7 @@ function grab(){
   const s=Math.max(R.width/vw,R.height/vh),ox=(vw*s-R.width)/2,oy=(vh*s-R.height)/2;
   let x=(F.left-R.left+ox)/s,y=(F.top-R.top+oy)/s,w=F.width/s,h=F.height/s;
   x=Math.max(0,x);y=Math.max(0,y);w=Math.min(vw-x,w);h=Math.min(vh-y,h);
-  const k=Math.min(1,800/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+  const k=Math.min(1,1280/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);
   cx.drawImage(v,x,y,w,h,0,0,cv.width,cv.height);return cv;
 }
 const perf=()=>S.perf[key()]||(S.perf[key()]={frames:0,ms:0,dec:[]});
@@ -317,15 +318,15 @@ async function loop(){
 }
 function onRead(r,t){
   const ms=t-base,text=r.text,format=fmtF(r.format),name=prod(text);
-  lock={text,seen:t};base=t;count++;
-  add({mode:'live',ok:true,ms,text,format,frames});frames=0;
+  lock={text,seen:t};base=t;count++;const q=qty[text]=(qty[text]||0)+1;
+  add({mode:'live',ok:true,ms,text,format,frames,q});frames=0;
   const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
   beep();buzz();
-  $('tName').textContent=name||(format==='QR'?'Kod QR':'Nieznany produkt');$('tName').className='big ok';
+  $('tName').textContent=(name||(format==='QR'?'Kod QR':'Nieznany produkt'))+(q>1?` · ${q}. sztuka`:'');$('tName').className='big ok';
   $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${text} · odczyt w ${fms(ms)} · zeskanowane: ${count}`;
   $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${text}`;
 }
-function add(o){S.rows.push({...o,eng:eng(),res:S.res,at:stamp()});save();render()}
+function add(o){const v=$('vid');S.rows.push({...o,eng:eng(),res:S.res,v:v.videoWidth?`${v.videoWidth}×${v.videoHeight}`:'',at:stamp()});save();render()}
 
 /* ---------- tryb zdjęcia ---------- */
 async function onShot(f){
@@ -367,7 +368,7 @@ function render(){
   $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):'brak'}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
 }
 function report(){
-  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}`];
+  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`];
   const groups=[...new Set(S.rows.map(x=>`${x.eng}|${x.res}`).concat(Object.keys(S.perf)))];
   for(const g of groups){
     const [e,r]=g.split('|'),rows=S.rows.filter(x=>x.eng===e&&x.res===r),p=S.perf[g];
@@ -379,7 +380,7 @@ function report(){
     if(p&&p.frames)L.push(`Klatka: mediana ${fms(med(p.dec))}, ${(p.frames/(p.ms/1000||1)).toFixed(1).replace('.',',')} klatek/s`);
   }
   L.push('','Lista:');
-  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):'BRAK'} ${x.format||''} ${x.text||''} [${x.eng} ${resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
+  S.rows.forEach((x,i)=>L.push(`${i+1}. ${x.at.slice(11)} ${MODES[x.mode]||x.mode} ${x.ok?fms(x.ms):'BRAK'} ${x.format||''} ${x.text||''}${x.q>1?' ('+x.q+'. szt.)':''} [${x.eng} ${x.v||resL(x.res)}${x.frames?' '+x.frames+' kl.':''}]`));
   return L.join('\n');
 }
 
@@ -446,7 +447,7 @@ for(const id of['libWasm','libJs'])$(id).addEventListener('load',()=>$(id).datas
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeScanner()});
 addEventListener('claude:export',e=>e.detail.setRows('#list',S.rows.map((x,i)=>({'#':i+1,'Tryb':MODES[x.mode]||x.mode,'Produkt':prod(x.text)||'','Kod':x.text||'','Czas':x.ok?fms(x.ms):'brak','Silnik':NAMES[x.eng]||x.eng,'Rozdzielczość':resL(x.res),'Godzina':x.at}))));
 
-const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});render();initEngines()};
+const boot=d=>{Object.assign(S,load(),d&&d.rows?d:{});if(S.v!==2){S.res='1920';S.cam='';S.v=2;save()}render();initEngines()};
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
 }
