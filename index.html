@@ -125,7 +125,7 @@ td.c small,td.n small{display:block;color:var(--mute)}
   <h2>Jak testować</h2>
   <ol>
     <li>Wpisz model telefonu i naciśnij „Otwórz skaner”. Zezwól na dostęp do aparatu.</li>
-    <li>Umieść kod w ramce. Odczyt jest automatyczny: usłyszysz sygnał, ramka zrobi się zielona, a na dole pojawi się produkt.</li>
+    <li>Umieść kod w ramce. Odczyt jest automatyczny: brzegi ekranu rozbłysną na zielono, na środku na chwilę pojawi się nazwa produktu i usłyszysz sygnał, także przy wyciszonym telefonie. Nieznany kod pokaże się na pomarańczowo.</li>
     <li>Po odczycie skaner czeka, aż kod zniknie z ramki, i dopiero wtedy przyjmuje następny. Kolejną sztukę tego samego produktu dodasz, odsuwając kod na ponad sekundę i kierując na niego ponownie. Gdy na ekranie widać więcej niż jeden kod produktu albo w ramce są dwa kody, skaner nie odczyta żadnego. Kod QR obok kodu kreskowego na tym samym opakowaniu nie przeszkadza. Kod musi się zmieścić w ramce w całości. Arkusz testowy najlepiej pociąć wzdłuż linii przerywanych.</li>
     <li>Skaner przyjmuje tylko kody z katalogu testowego, tak jak sklep. Inny kod pokaże jako „Nieznany kod, nie dodano” i zapisze w raporcie.</li>
     <li>Zamknij skaner, naciśnij „Kopiuj wyniki” i wklej raport w czacie. Przed nowym testem naciśnij „Wyczyść”, żeby wyniki się nie mieszały. Możesz zmienić silnik lub rozdzielczość w ustawieniach i powtórzyć.</li>
@@ -154,15 +154,28 @@ td.c small,td.n small{display:block;color:var(--mute)}
 .bar .sp{flex:1}
 #toast{position:absolute;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));background:#fff;color:#111a2e;border-radius:16px;padding:14px 16px;transform:translateY(0);transition:transform .25s,opacity .25s}
 #toast.idle{opacity:.92}
-#toast .big{font-size:24px}
+#toast .big{font-size:19px}
 #tMeta{font-size:14px;color:#566079;margin-top:4px;overflow-wrap:anywhere}
 #tDbg{font-size:12px;color:#566079;margin-top:6px}
 #tName.ok{color:#137a4b}
+#glow{position:absolute;inset:0;pointer-events:none;opacity:0;--g:#2fd27f;box-shadow:inset 0 0 0 10px var(--g),inset 0 0 90px 30px var(--g)}
+#glow.amb,#pop.amb{--g:#ffb020}
+#glow.go{animation:glow 1s ease-out}
+@keyframes glow{0%{opacity:1}55%{opacity:.8}100%{opacity:0}}
+#pop{--g:#2fd27f;position:absolute;left:50%;top:44%;width:min(84vw,460px);box-sizing:border-box;transform:translate(-50%,-50%);opacity:0;pointer-events:none;background:#fff;color:#111a2e;border:4px solid var(--g);border-radius:22px;padding:20px 18px 22px;text-align:center;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+#pop.go{animation:pop 1.7s ease-out}
+@keyframes pop{0%{opacity:0;transform:translate(-50%,-50%) scale(.85)}8%{opacity:1;transform:translate(-50%,-50%) scale(1.04)}15%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
+#pIc{width:58px;height:58px;margin:0 auto 10px;border-radius:50%;background:var(--g);color:#fff;font-size:36px;line-height:58px;font-weight:800}
+#pName{font-size:25px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+#pSub{font-size:18px;color:#566079;margin-top:8px;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){#pop.go{animation:popR 1.7s linear}@keyframes popR{0%,85%{opacity:1}100%{opacity:0}}}
 </style>
 <div id="scan" role="dialog" aria-modal="true" aria-label="Skaner kodów">
   <video id="vid" playsinline muted autoplay></video>
   <div id="frame"></div>
   <div id="hint">Umieść kod w ramce</div>
+  <div id="glow" aria-hidden="true"></div>
+  <div id="pop" role="status" aria-live="assertive"><div id="pIc" aria-hidden="true">✓</div><div id="pName"></div><div id="pSub"></div></div>
   <div class="bar"><button id="close">Zamknij</button><span class="sp"></span><button id="zoom" hidden>2×</button><button id="torch" hidden>Latarka</button></div>
   <div id="toast" class="idle">
     <div class="big" id="tName">Szukam kodu…</div>
@@ -184,7 +197,7 @@ const MODES={live:'Skaner',photo:'Zdjęcie',aim:'Celowanie',series:'Seria'};
    - klatka z więcej niż jednym kodem blokuje odczyt (stan „dwa kody”);
    - po odczycie skaner czeka co najmniej COOLDOWN ms i aż odczytany kod zniknie z ramki:
      na ABSENT_SAME ms, gdy ma się znowu policzyć ten sam kod, albo na ABSENT_OTHER ms, gdy w ramce jest już inny kod. */
-const VER='2026-12-18d',NEED_UNK=6;
+const VER='2026-12-18e',NEED_UNK=6;
 const COOLDOWN=800,ABSENT_SAME=1200,ABSENT_OTHER=400,WIN=8,NEED=3;
 const QRS=['https://rog.pl/K7M2QX9A','https://rog.pl/P3TV8NWE','ROG-TEST-0003'];
 const known=t=>!!CAT[t]||QRS.includes(t);
@@ -272,8 +285,32 @@ async function decode(src,isStill,bi=0){const k=eng();return k?E[k](src,isStill,
 
 /* ---------- sygnały ---------- */
 const hap=document.createElement('label');hap.innerHTML='<input type="checkbox" switch>';hap.style.display='none';hap.setAttribute('aria-hidden','true');document.body.append(hap);
-function ensureAudio(){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume?.()}catch(e){}}
-function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=1500;g.gain.value=.09;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.08)}catch(e){}}
+/* Dźwięk mimo wyciszonego iPhone'a: Safari od iOS 17 pozwala ustawić sesję audio „playback”, wtedy Web Audio gra mimo przełącznika wyciszenia.
+   Gdzie tego nie ma (np. starszy iOS albo inna przeglądarka na iPhonie), gramy krótki plik przez element <audio>, który przełącznik też pomija. */
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const TONES={ok:[[1500,.09]],unk:[[520,.11],[0,.06],[520,.11]]};let tones={},soundMode='';
+function wav(seq){
+  const sr=22050,n=Math.round(sr*seq.reduce((s,x)=>s+x[1],0)),b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  let i=0;for(const[f,d]of seq){const m=Math.round(sr*d);for(let j=0;j<m;j++,i++){const e=Math.min(1,j/110,(m-j)/110);v.setInt16(44+i*2,f?Math.round(Math.sin(2*Math.PI*f*j/sr)*e*9000):0,true)}}
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+}
+function ensureAudio(){
+  try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
+  try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume?.()}catch(e){}
+  if(IOS&&!navigator.audioSession&&!tones.ok){
+    for(const k in TONES){const a=new Audio(wav(TONES[k]));a.preload='auto';a.muted=true;tones[k]=a;a.play().then(()=>{a.pause();a.currentTime=0;a.muted=false}).catch(()=>{a.muted=false})}
+  }
+  soundMode=tones.ok?'element audio (pomija wyciszenie)':navigator.audioSession?'Web Audio z sesją „playback” (pomija wyciszenie)':actx?'Web Audio':'brak';
+}
+function beep(kind='ok'){
+  const a=tones[kind];if(a){try{a.currentTime=0;a.play().catch(()=>{})}catch(e){}return}
+  try{if(!actx)return;let t=actx.currentTime+.01;for(const[f,d]of TONES[kind]){if(f){const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.005);g.gain.setValueAtTime(.12,t+d-.01);g.gain.linearRampToValueAtTime(0,t+d);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+d)}t+=d}}catch(e){}
+}
+function show(kind,name,sub){
+  $('pIc').textContent=kind==='ok'?'✓':'!';$('pName').textContent=name;$('pSub').textContent=sub;
+  for(const e of[$('pop'),$('glow')]){e.classList.remove('go','amb');void e.offsetWidth;if(kind!=='ok')e.classList.add('amb');e.classList.add('go')}
+}
 function buzz(){if(navigator.vibrate){navigator.vibrate(70);return}try{hap.click()}catch(e){}}
 
 /* ---------- aparat i skaner ---------- */
@@ -390,19 +427,40 @@ function groups(res){
   for(const x of res){const k=keyOf(x);if(!m.has(k))m.set(k,{k,prod:!!prodNum(x.text,x.format),format:x.format,xs:[]});m.get(k).xs.push(x)}
   return[...m.values()];
 }
-/* rc: kody z ramki (pełna rozdzielczość), rf: kody z całego ekranu (zmniejszone) */
+/* rc: kody z ramki (pełna rozdzielczość), rf: kody z całego ekranu (zmniejszone).
+   Odczyty łączymy po położeniu: ten sam kod z ramki i z całego ekranu to jeden fizyczny kod, nawet gdy jeden odczyt jest przekłamany.
+   Dzięki temu przekłamany odczyt z mniejszego obrazu nie udaje drugiego produktu. Głos na produkt daje odczyt z ramki;
+   odczyt z całego ekranu tylko wtedy, gdy ramka nic nie dała, a kod jest w katalogu. */
 function classify(rc,rf,g){
   if(!rc.length&&!rf.length)return null;
-  if(groups(rc.concat(rf)).filter(e=>e.prod).length>1)return'MULTI';
-  const W=g.crop.width,H=g.crop.height,m=.02*W,id=x=>fmtF(x.format)+'|'+x.text;
-  /* kod z ramki dotykający jej krawędzi jest prawdopodobnie przecięty */
+  const W=g.crop.width,H=g.crop.height,m=.02*W,fr=g.fr;
   const clear=x=>!x.pts.length||x.pts.every(q=>q.x>=m&&q.x<=W-m&&q.y>=m&&q.y<=H-m);
-  const fullIn=new Map();for(const x of rf)fullIn.set(id(x),(fullIn.get(id(x))??true)&&inFrame(x.pts,g.fr));
-  const inside=new Set();
-  for(const x of rc)if(clear(x)&&fullIn.get(id(x))!==false)inside.add(keyOf(x));
-  for(const x of rf)if(fullIn.get(id(x)))inside.add(keyOf(x));
-  if(inside.size>1)return'MULTI';
-  return inside.size?[...inside][0]:'OUT';
+  const toC=fr?q=>({x:(q.x-fr.x)*W/fr.w,y:(q.y-fr.y)*H/fr.h}):q=>q;
+  const box=(x,f)=>{if(!x.pts||!x.pts.length)return null;const P=x.pts.map(f),X=P.map(q=>q.x),Y=P.map(q=>q.y);return{x0:Math.min(...X),x1:Math.max(...X),y0:Math.min(...Y),y1:Math.max(...Y)}};
+  const ctr=b=>({x:(b.x0+b.x1)/2,y:(b.y0+b.y1)/2});
+  const near=(a,b)=>{if(!a||!b)return false;const s=.25*Math.max(a.x1-a.x0,a.y1-a.y0,b.x1-b.x0,b.y1-b.y0)+.03*W;return a.x0-s<=b.x1&&b.x0-s<=a.x1&&a.y0-s<=b.y1&&b.y0-s<=a.y1};
+  const ph=rc.map(c=>({c,cb:box(c,q=>q),f:null}));
+  for(const f of rf){
+    const fb=box(f,toC);let best=null,bd=1e9;
+    for(const p of ph)if(!p.f&&near(p.cb,fb)){const a=ctr(p.cb),b=ctr(fb),d=Math.hypot(a.x-b.x,a.y-b.y);if(d<bd){bd=d;best=p}}
+    if(best)best.f=f;else ph.push({c:null,cb:null,f});
+  }
+  const prods=new Set(),inP=[],inN=[];
+  for(const p of ph){
+    const x=p.c||p.f,k=keyOf(x),pr=!!(p.c&&prodNum(p.c.text,p.c.format))||!!(p.f&&prodNum(p.f.text,p.f.format));
+    if(pr)prods.add(k);
+    /* kod 2D odczytany w ramce jest w niej cały; kod kreskowy przy krawędzi ramki przyjmujemy tylko, gdy cały ekran pokazuje go w ramce z tym samym numerem */
+    const fIn=p.f&&fr?inFrame(p.f.pts,fr):null;
+    const cut=p.c?(/QR|DataMatrix/.test(fmtF(p.c.format))?false:fIn===false?true:clear(p.c)?false:!(fIn&&keyOf(p.f)===k)):!fIn;
+    if(cut)continue;
+    const vote=p.c?k:known(k)?k:null;
+    (pr?inP:inN).push(vote);
+  }
+  if(prods.size>1)return'MULTI';
+  const ins=inP.length?inP:inN,ks=new Set(ins);
+  if(ks.size>1)return'MULTI';
+  if(ins.length)return ins[0];
+  return'OUT';
 }
 function classifyStill(res){
   const u=groups(res),prods=u.filter(e=>e.prod);
@@ -420,11 +478,11 @@ function verdict(){
   for(const e of hist){if(e==='MULTI')multi=true;else if(e&&e!=='OUT')cnt[e]=(cnt[e]||0)+1}
   if(multi)return{amb:true};
   if(hist.at(-1)==='OUT')return{out:true};
-  const ks=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
-  if(!ks.length||cnt[ks[0]]<NEED)return null;
-  if(ks.slice(1).some(k=>cnt[k]>=2))return{amb:true};
-  /* kod spoza katalogu sklepu: zwykle błędny odczyt, więc wymaga 6 z 8 klatek i żadnego innego kodu */
-  if(!known(ks[0])&&(cnt[ks[0]]<NEED_UNK||ks.length>1))return null;
+  const ks=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]),kn=ks.filter(known);
+  /* kod z katalogu ma pierwszeństwo: kod spoza katalogu obok niego to zwykle przekłamany odczyt tego samego kodu */
+  if(kn.length){if(cnt[kn[0]]<NEED)return null;if(kn.slice(1).some(k=>cnt[k]>=2))return{amb:true};return{text:kn[0]}}
+  /* sam kod spoza katalogu: wymaga 6 z 8 klatek i żadnego innego kodu */
+  if(!ks.length||cnt[ks[0]]<NEED_UNK||ks.length>1)return null;
   return{text:ks[0]};
 }
 function setState(st){
@@ -437,17 +495,18 @@ function onRead(text,fmt,t){
   if(!known(text)){
     lock={text,seen:t,unk:true};acceptT=t;base=t;hist=[];accepted.add(text);setState('lockU');
     add({mode:'live',ok:false,unk:true,ms,rec,text,code,format,frames});frames=0;
-    buzz();
-    $('tName').textContent='Nieznany kod, nie dodano';$('tName').className='big';
-    $('tMeta').textContent=`${format} ${text} · tego kodu nie ma w katalogu testowym · zeskanowane: ${count}`;
+    beep('unk');buzz();show('unk','Nieznany kod','Nie dodano · '+code);
+    $('tName').textContent=`Zeskanowane: ${count}`;$('tName').className='big';
+    $('tMeta').textContent=`Nieznany kod ${format} ${code}, nie dodano`;
     return;
   }
   lock={text,seen:t};acceptT=t;base=t;hist=[];accepted.add(text);count++;setState('lock');const q=qty[text]=(qty[text]||0)+1;
   add({mode:'live',ok:true,ms,rec,text,code,format,frames,q});frames=0;
   const fr=$('frame');fr.classList.add('hit');setTimeout(()=>fr.classList.remove('hit'),450);
   beep();buzz();
-  $('tName').textContent=(name||(format==='QR'?'Kod QR':'Nieznany produkt'))+(q>1?` · ${q}. sztuka`:'');$('tName').className='big ok';
-  $('tMeta').textContent=`${name?CAT[text][1]+' · ':''}${format} ${code} · od poprzedniego ${fms(ms)} · rozpoznanie ${fms(rec)} · zeskanowane: ${count}`;
+  show('ok',name||(format==='QR'?'Kod QR':'Produkt'),[q>1?`${q}. sztuka`:'',name?CAT[text][1]:code].filter(Boolean).join(' · '));
+  $('tName').textContent=`Zeskanowane: ${count}`;$('tName').className='big ok';
+  $('tMeta').textContent=`Ostatnio: ${name||code}${q>1?' ('+q+'. szt.)':''} · rozpoznanie ${fms(rec)}`;
   $('lTime').textContent=fms(ms);$('lText').textContent=`${name||format} · ${code}`;
 }
 function add(o){const v=$('vid');S.rows.push({...o,ver:VER,eng:eng(),res:S.res,v:v.videoWidth?`${v.videoWidth}×${v.videoHeight}`:'',at:stamp()});save();render()}
@@ -493,7 +552,7 @@ function render(){
   $('list').innerHTML=S.rows.slice(-40).reverse().map((x,i)=>`<tr><td class="n">${S.rows.length-i}</td><td class="c">${esc(prod(x.text)||x.format||'—')}<small>${esc(x.code||x.text||(x.ok?'':'nie odczytano'))}</small></td><td class="n">${x.ok?fms(x.ms):x.unk?'nie dodano':'brak'}${x.rec!=null&&x.ok?'<small>rozp. '+fms(x.rec)+'</small>':''}</td><td>${esc(x.eng==='native'?'wbud.':x.eng)} ${esc(resL(x.res))}</td></tr>`).join('');
 }
 function report(){
-  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`,`Drugi kod blokuje odczyt: ${S.zone==='frame'?'tylko w ramce':'na całym ekranie'}`,`Wersja strony: ${VER}`];
+  const L=[`Test skanowania — ${stamp()}`,`Telefon: ${S.model||'(nie wpisano)'}`,`Przeglądarka: ${navigator.userAgent}`,`Ekran: ${screen.width}×${screen.height} @${devicePixelRatio}x`,`Aparat: ${camLabel||'—'}${S.rows.at(-1)?.v?' · obraz '+S.rows.at(-1).v:''}`,`Drugi kod blokuje odczyt: ${S.zone==='frame'?'tylko w ramce':'na całym ekranie'}`,`Wersja strony: ${VER}`,`Dźwięk: ${soundMode||'skaner nie był otwierany'}`];
   const old=S.rows.filter(x=>x.ver!==VER).length;if(old)L.push(`Odczyty z wcześniejszych wersji strony: ${old} (są na liście, pominięte w statystykach)`);
   const groups=[...new Set(S.rows.map(x=>`${x.eng}|${x.res}`).concat(Object.keys(S.perf)))];
   for(const g of groups){
